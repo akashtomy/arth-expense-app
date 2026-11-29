@@ -6,9 +6,25 @@ the app has **no internet permission**, and its data is encrypted with a key hel
 
 ## Install on your phone (test build)
 
-1. Open the latest **Arth test build** under *Releases* in this repository on your phone and download `app-debug.apk`.
-2. Tap the file. If asked, allow your browser or Files app to "install unknown apps".
-3. Open Arth. Tap **Try with sample data** to explore every screen, or **Get started** to use your own messages.
+Each build has two APKs under *Releases*:
+
+| File | Installs from | Captures payments automatically |
+| --- | --- | --- |
+| `arth-lite.apk` | Your phone's browser | No: share or paste bank SMS, or import CSV statements |
+| `arth-full.apk` | A computer over USB (`adb install arth-full.apk`) | Yes: payment notifications and bank SMS |
+
+Google Play Protect's enhanced fraud protection in India blocks apps that request SMS or notification access when they
+are installed from a browser, messaging app or file manager. Installing over USB with `adb` is not blocked. A Play Store
+release (internal testing track) removes the problem for everyone.
+
+**Lite:** open the latest release on your phone, download `arth-lite.apk`, tap it, allow "install unknown apps" if asked.
+
+**Full, over USB:**
+1. On the phone: Settings › About phone › tap *Build number* 7 times, then Settings › System › Developer options › turn on *USB debugging*.
+2. On the computer: install Android platform-tools (https://developer.android.com/tools/releases/platform-tools), connect the phone, accept the prompt on the phone.
+3. Run `adb install arth-full.apk`.
+
+Open Arth. Tap **Try with sample data** to explore every screen, or **Get started** to use your own messages.
 
 ### Turning on capture
 

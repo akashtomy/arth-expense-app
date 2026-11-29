@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.arth.android.capture.PaymentNotificationListener
+import com.arth.app.BuildConfig
 import com.arth.android.capture.SmsInbox
 import com.arth.android.data.Repository
 import com.arth.core.AlertStatus
@@ -152,7 +153,13 @@ fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showCo
         Header("Choose what Arth can read", subtitle = if (showContinue) "Step 1 of 2" else "Data sources", onBack = onBack)
         Text("Turn on at least one. Everything is read on this phone, and you can switch it off any time.", style = Body.copy(color = C.muted))
 
-        Panel(borderColor = if (listenerOn && state.settings.notificationsEnabled) C.green else C.border) {
+        if (!BuildConfig.CAPTURE_ENABLED) Panel(color = C.amberTint, borderColor = C.amberTint) {
+            Text("This is Arth Lite", style = Label)
+            Text("Lite has no SMS or notification access, so Google Play Protect lets it install from a browser. Add payments by sharing a bank SMS to Arth, pasting it in Privacy › Test a bank SMS, or importing a CSV statement. The full version captures payments automatically.",
+                style = Body.copy(fontSize = 13.sp))
+        }
+
+        if (BuildConfig.CAPTURE_ENABLED) Panel(borderColor = if (listenerOn && state.settings.notificationsEnabled) C.green else C.border) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,7 +197,7 @@ fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showCo
             }
         }
 
-        Panel(borderColor = if (smsGranted && state.settings.smsEnabled) C.green else C.border) {
+        if (BuildConfig.CAPTURE_ENABLED) Panel(borderColor = if (smsGranted && state.settings.smsEnabled) C.green else C.border) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,7 +230,7 @@ fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showCo
         if (showStatement) StatementImportDialog(repo) { showStatement = false }
 
         if (showContinue) {
-            PrimaryButton("Continue", enabled = state.settings.notificationsEnabled || state.settings.smsEnabled || state.txns.isNotEmpty()) { onContinue() }
+            PrimaryButton("Continue", enabled = !BuildConfig.CAPTURE_ENABLED || state.settings.notificationsEnabled || state.settings.smsEnabled || state.txns.isNotEmpty()) { onContinue() }
             TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Skip for now", color = C.muted) }
         }
     }

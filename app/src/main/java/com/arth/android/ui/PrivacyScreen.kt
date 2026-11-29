@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arth.android.capture.PaymentNotificationListener
+import com.arth.app.BuildConfig
 import com.arth.android.data.Repository
 import com.arth.core.AlertStatus
 import com.arth.core.Categories
@@ -92,7 +93,10 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
                 style = Body.copy(color = C.greenTint, fontSize = 13.sp))
         }
         SectionTitle("What Arth can read")
-        Panel(onClick = { nav.go(Screen.Sources) }) {
+        if (!BuildConfig.CAPTURE_ENABLED) Panel {
+            Text("Arth Lite: no automatic capture", style = Body)
+            Text("Share or paste bank SMS, or import CSV statements. The full version reads payment notifications and bank SMS.", style = Small)
+        } else Panel(onClick = { nav.go(Screen.Sources) }) {
             Row { Text("Payment notifications", style = Body, modifier = Modifier.weight(1f)); Text(if (listenerOn && state.settings.notificationsEnabled) "On" else "Off", style = Small) }
             Row { Text("Bank SMS", style = Body, modifier = Modifier.weight(1f)); Text(if (state.settings.smsEnabled) "On" else "Off", style = Small) }
             Text("Change sources", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))

@@ -12,15 +12,45 @@ android {
         applicationId = "com.arth.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
+    }
+
+    // One fixed test key, so every GitHub build installs as an update over the previous one.
+    // For test builds only; a Play Store release uses a private key kept outside the repository.
+    signingConfigs {
+        create("test") {
+            storeFile = file("arth-test.keystore")
+            storePassword = "arthtest"
+            keyAlias = "arthtest"
+            keyPassword = "arthtest"
+        }
+    }
+
+    flavorDimensions += "capture"
+    productFlavors {
+        // Full: reads payment notifications and bank SMS automatically.
+        create("full") {
+            dimension = "capture"
+            buildConfigField("boolean", "CAPTURE_ENABLED", "true")
+        }
+        // Lite: no SMS or notification access, so it installs from a browser without Play Protect blocking it.
+        create("lite") {
+            dimension = "capture"
+            applicationIdSuffix = ".lite"
+            resValue("string", "app_name", "Arth Lite")
+            buildConfigField("boolean", "CAPTURE_ENABLED", "false")
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("test")
+        }
         release {
             isMinifyEnabled = false
             // Test builds are signed with the debug key so they install directly on a phone.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("test")
         }
     }
     compileOptions {
@@ -32,6 +62,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"

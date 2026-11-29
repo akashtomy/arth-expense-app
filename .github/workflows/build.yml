@@ -22,13 +22,16 @@ jobs:
       - name: Unit tests and APK
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew testFullDebugUnitTest assembleFullDebug assembleLiteDebug --stacktrace
+          mkdir -p out
+          cp app/build/outputs/apk/full/debug/app-full-debug.apk out/arth-full.apk
+          cp app/build/outputs/apk/lite/debug/app-lite-debug.apk out/arth-lite.apk
 
       - name: Keep the APK as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: arth-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: arth-apks
+          path: out/*.apk
 
       - name: Test report on failure
         if: failure()
@@ -44,4 +47,7 @@ jobs:
           tag_name: test-build-${{ github.run_number }}
           name: Arth test build ${{ github.run_number }}
           prerelease: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          body: |
+            arth-lite.apk: installs from a browser (no SMS or notification access).
+            arth-full.apk: automatic capture; install from a computer with `adb install arth-full.apk` (Play Protect blocks it from a browser).
+          files: out/*.apk
