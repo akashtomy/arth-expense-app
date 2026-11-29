@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A simple rupee-style mark: two bars and a stroke, in white on the green background. -->
+    <path android:fillColor="#FFFFFF" android:pathData="M38,36h32v6H38z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M38,47h32v6H38z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M44,36h9c8,0 13,4.5 13,11.5S61,59 53,59h-2.5L66,74h-8.5L43,59.5V54h10c4.5,0 7,-2.6 7,-6.5S57.5,41 53,41h-9z" />
+</vector>

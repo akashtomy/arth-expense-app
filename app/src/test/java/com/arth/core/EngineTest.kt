@@ -1,0 +1,254 @@
+package com.arth.core
+
+import com.arth.core.engine.AdvisorEngine
+import com.arth.core.engine.BudgetEngine
+import com.arth.core.engine.LedgerOps
+import com.arth.core.engine.Pipeline
+import com.arth.core.engine.Time
+import com.arth.core.io.Exports
+import com.arth.core.io.Json
+import com.arth.core.io.LedgerCodec
+import com.arth.core.io.SampleData
+import com.arth.core.io.StatementCsv
+import com.arth.core.tax.TaxCalculator
+import com.arth.core.tax.TaxRulesCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+private val NOW = Time.at(LocalDate.of(2026, 11, 29), 13, 0)
+private fun at(day: Int, h: Int, m: Int = 0) = Time.at(LocalDate.of(2026, 11, day), h, m)
+private fun sms(sender: String, text: String, t: Long) = RawEvent(Source.SMS, sender, text, t)
+
+class PipelineTest {
+    @Test fun addsAndCategorisesKnownMerchant() {
+        val r = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.486.00 From HDFC Bank A/C *4521 To SWIGGY On 28/11/26 Ref 433812345601", at(28, 20)))
+        val added = r.outcome as Pipeline.Outcome.Added
+        assertEquals("dining", added.txn.categoryId)
+        assertEquals(TxnStatus.CONFIRMED, added.txn.status)
+        assertEquals(1, r.state.accounts.size)
+        assertEquals("4521", r.state.accounts[0].last4)
+    }
+
+    @Test fun mergesSmsAndUpiAppNotificationForSamePayment() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.486.00 From HDFC Bank A/C *4521 To SWIGGY On 28/11/26 Ref 433812345601", at(28, 20))).state
+        val r = Pipeline.ingest(s, RawEvent(Source.NOTIFICATION, "₹486 paid to Swiggy", "", at(28, 20, 1), "com.google.android.apps.nbu.paisa.user"))
+        assertTrue(r.outcome is Pipeline.Outcome.Merged)
+        s = r.state
+        assertEquals(1, s.txns.size)
+        assertEquals(setOf(Source.SMS, Source.NOTIFICATION), s.txns[0].sources)
+    }
+
+    @Test fun twoIdenticalSmsWithDifferentRefsAreTwoPayments() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.20.00 From HDFC Bank A/C *4521 To TEA STALL On 28/11/26 Ref 433812345601", at(28, 10))).state
+        s = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.20.00 From HDFC Bank A/C *4521 To TEA STALL On 28/11/26 Ref 433812345602", at(28, 10, 2))).state
+        assertEquals(2, s.txns.size)
+    }
+
+    @Test fun sameReferenceIsDeduplicated() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.20.00 From HDFC Bank A/C *4521 To TEA STALL On 28/11/26 Ref 433812345601", at(28, 10))).state
+        s = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.20.00 From HDFC Bank A/C *4521 To TEA STALL On 28/11/26 Ref 433812345601", at(28, 10))).state
+        assertEquals(1, s.txns.size)
+    }
+
+    @Test fun unknownPersonGoesToReviewAndRuleIsLearned() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.2,400.00 From HDFC Bank A/C *4521 To ramesh.k@okaxis On 28/11/26 Ref 433812345601", at(28, 19))).state
+        val t = s.txns.single()
+        assertEquals(TxnStatus.NEEDS_REVIEW, t.status)
+        s = LedgerOps.confirm(s, t.id, "household", always = true)
+        val r = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.2,400.00 From HDFC Bank A/C *4521 To ramesh.k@okaxis On 28/12/26 Ref 433812345699", at(29, 19)))
+        val added = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals("household", added.categoryId)
+        assertEquals(TxnStatus.CONFIRMED, added.status)
+    }
+
+    @Test fun otpIsNeverStored() {
+        val r = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "482913 is your OTP to log in. Do not share.", at(28, 9)))
+        assertTrue(r.outcome is Pipeline.Outcome.Ignored)
+        assertTrue(r.state.txns.isEmpty())
+    }
+
+    @Test fun notificationFromAppOffAllowListIsIgnored() {
+        val r = Pipeline.ingest(LedgerState(), RawEvent(Source.NOTIFICATION, "Mom", "Paid ₹500 to the vegetable vendor", at(28, 9), "com.whatsapp"))
+        assertTrue(r.outcome is Pipeline.Outcome.Ignored)
+    }
+
+    @Test fun scamSequenceRaisesHighAlert() {
+        val s0 = SampleData.build(Time.at(LocalDate.of(2026, 11, 28), 23, 0))
+        val withSms = Pipeline.ingest(s0, sms("+919876543210", "Dear customer your HDFC Bank account will be blocked today. Update KYC immediately at http://hdfc-kyc.xyz/verify", at(29, 1, 8)))
+        assertTrue(withSms.outcome is Pipeline.Outcome.AlertOnly)
+        val r = Pipeline.ingest(withSms.state, sms("VM-HDFCBK-S", "Sent Rs.48,000.00 From HDFC Bank A/C *4521 To refund.helpdesk9@ybl On 29/11/26 Ref 433899999999", at(29, 1, 12)))
+        val alert = (r.outcome as Pipeline.Outcome.Added).alert
+        assertNotNull(alert)
+        assertEquals(Severity.HIGH, alert!!.severity)
+        assertTrue(alert.reasons.any { it.contains("First payment") })
+        assertTrue(alert.reasons.any { it.contains("suspicious message") })
+    }
+
+    @Test fun collectRequestRaisesAlertWithoutTransaction() {
+        val r = Pipeline.ingest(LedgerState(), sms("JD-PAYTMB-S", "Rahul has requested money Rs 4,999 from you. Enter your UPI PIN to receive cashback.", at(28, 15)))
+        val o = r.outcome as Pipeline.Outcome.AlertOnly
+        assertEquals(AlertKind.COLLECT_REQUEST, o.alert.kind)
+        assertTrue(r.state.txns.isEmpty())
+    }
+
+    @Test fun rawTextExpires() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.486.00 From HDFC Bank A/C *4521 To SWIGGY On 28/11/26 Ref 433812345601", at(1, 20))).state
+        assertNotNull(s.txns[0].rawText)
+        s = LedgerOps.purgeExpiredRawText(s, at(9, 0))
+        assertNull(s.txns[0].rawText)
+    }
+}
+
+class TaxTest {
+    private val rules = TaxRulesCatalog.TY2026_27
+
+    @Test fun designSampleNumbers() {
+        val p = TaxProfile(
+            grossSalaryPaise = Money.rupees(16_00_000), basicSalaryPaise = Money.rupees(6_40_000),
+            hraReceivedPaise = Money.rupees(2_56_000), epfPaise = Money.rupees(76_800), other80CPaise = Money.rupees(84_000),
+            sec80DPaise = Money.rupees(25_000),
+        )
+        val c = TaxCalculator.compute(p, rules, Money.rupees(3_00_000), 0, 0, 0)
+        assertEquals(Money.rupees(2_36_000), c.hraExemptPaise)
+        assertEquals(Money.rupees(15_25_000), c.newRegime.taxablePaise)
+        assertEquals(Money.rupees(1_13_100), c.newRegime.totalTaxPaise)
+        assertEquals(Money.rupees(11_39_000), c.oldRegime.taxablePaise)
+        assertEquals(Money.rupees(1_60_368), c.oldRegime.totalTaxPaise)
+        assertEquals("New", c.recommended.regime)
+        assertEquals(Money.rupees(47_268), c.savingPaise)
+        assertEquals(Money.rupees(1_57_750), c.oldBreakEvenExtraPaise)
+    }
+
+    @Test fun twelveLakhTaxableIsTaxFreeUnderNewRegime() {
+        val p = TaxProfile(grossSalaryPaise = Money.rupees(12_75_000))
+        assertEquals(0L, TaxCalculator.compute(p, rules, 0, 0, 0, 0).newRegime.totalTaxPaise)
+    }
+
+    @Test fun marginalReliefJustAboveTwelveLakh() {
+        // Taxable 12,10,000: slab tax 61,500, capped at the 10,000 above 12 lakh, plus 4% cess.
+        val p = TaxProfile(grossSalaryPaise = Money.rupees(12_85_000))
+        val r = TaxCalculator.compute(p, rules, 0, 0, 0, 0).newRegime
+        assertEquals(Money.rupees(12_10_000), r.taxablePaise)
+        assertEquals(Money.rupees(10_400), r.totalTaxPaise)
+    }
+
+    @Test fun oldRegimeRebateUpToFiveLakh() {
+        val p = TaxProfile(grossSalaryPaise = Money.rupees(5_50_000))
+        assertEquals(0L, TaxCalculator.compute(p, rules, 0, 0, 0, 0).oldRegime.totalTaxPaise)
+    }
+
+    @Test fun eightyCIsCapped() {
+        val p = TaxProfile(grossSalaryPaise = Money.rupees(20_00_000), epfPaise = Money.rupees(1_00_000), other80CPaise = Money.rupees(1_00_000))
+        val c = TaxCalculator.compute(p, rules, 0, 0, 0, 0)
+        assertEquals(Money.rupees(1_50_000), c.oldRegime.deductions.first { it.label.startsWith("80C") }.paise)
+    }
+}
+
+class BudgetTest {
+    @Test fun safeToSpendIsRemainingFlexibleOverDaysLeft() {
+        var s = LedgerState(budgets = listOf(Budget("dining", Money.rupees(8_000)), Budget("rent", Money.rupees(25_000))))
+        s = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.2,000.00 From HDFC Bank A/C *4521 To SWIGGY On 10/11/26 Ref 433812345601", at(10, 20))).state
+        s = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.25,000.00 From HDFC Bank A/C *4521 To rent.sharma@oksbi On 05/11/26 Ref 433812345602", at(5, 9))).state
+        val safe = BudgetEngine.safeToSpend(s, NOW)
+        assertEquals(2, safe.daysLeft)
+        assertEquals(Money.rupees(3_000), safe.todayPaise)
+    }
+
+    @Test fun sampleDataProducesBudgetsRecurringAndInsights() {
+        val s = SampleData.build(NOW)
+        assertTrue(s.txns.size > 150)
+        assertTrue(s.budgets.isNotEmpty())
+        val rec = BudgetEngine.recurring(s, NOW).map { it.categoryId }
+        assertTrue("rent" in rec)
+        assertTrue("subscriptions" in rec)
+        val insights = AdvisorEngine.insights(s, NOW)
+        assertTrue(insights.any { it.id == "emergency" })
+        assertTrue(s.alerts.any { it.severity == Severity.HIGH && it.kind == AlertKind.SUSPICIOUS_PAYMENT })
+        val nov = BudgetEngine.summary(s, Time.month(NOW))
+        assertEquals(Money.rupees(1_12_000), nov.incomePaise)
+    }
+
+    @Test fun sampleTaxComparisonMatchesDesign() {
+        val c = TaxCalculator.compare(SampleData.build(NOW), NOW)
+        assertEquals(Money.rupees(1_13_100), c.newRegime.totalTaxPaise)
+        assertEquals(Money.rupees(1_60_368), c.oldRegime.totalTaxPaise)
+    }
+}
+
+class CodecTest {
+    @Test fun jsonRoundTripWithEscapes() {
+        val v = mapOf("a" to "x\"y\\z\n₹", "n" to 12L, "d" to 1.5, "l" to listOf(true, null, "q"))
+        assertEquals(v, Json.decode(Json.encode(v)))
+    }
+
+    @Test fun ledgerRoundTrip() {
+        val s = SampleData.build(NOW)
+        val back = LedgerCodec.decode(LedgerCodec.encode(s))
+        assertEquals(s, back)
+    }
+
+    @Test fun csvExportHasRowPerTxn() {
+        val s = SampleData.build(NOW)
+        assertEquals(s.txns.size + 1, Exports.ledgerCsv(s).trim().lines().size)
+    }
+}
+
+class StatementCsvTest {
+    private val csv = """
+        HDFC BANK Ltd. Statement of account
+        Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance
+        28/11/26,UPI-SWIGGY-swiggy@icici-433812345601,433812345601,28/11/26,486.00,,10000.00
+        01/11/26,"NEFT-ACME TECH PVT LTD-SALARY NOV",N123456789,01/11/26,,"1,12,000.00",1,22,000.00
+        ,,,,,,
+    """.trimIndent()
+
+    @Test fun parsesHdfcStyleStatement() {
+        val r = StatementCsv.parse(csv)
+        assertNull(r.error)
+        assertEquals(2, r.rows.size)
+        assertEquals(486_00L, r.rows[0].amountPaise)
+        assertEquals(Direction.CREDIT, r.rows[1].direction)
+        assertEquals(1_12_000_00L, r.rows[1].amountPaise)
+    }
+
+    @Test fun statementRowMergesWithSmsOfSamePayment() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.486.00 From HDFC Bank A/C *4521 To SWIGGY On 28/11/26 Ref 433812345601", at(28, 20))).state
+        val rows = StatementCsv.parse(csv).rows
+        rows.forEach { s = Pipeline.ingest(s, StatementCsv.toEvent(it, "HDFC Bank", "4521")).state }
+        assertEquals(2, s.txns.size)
+        assertEquals("salary", s.txns.first { it.direction == Direction.CREDIT }.categoryId)
+    }
+}
+
+class BackupTest {
+    @Test fun roundTripAndWrongPassphrase() {
+        val data = com.arth.core.io.BackupCrypto.encrypt("ledger ₹ data", "correct horse".toCharArray())
+        assertEquals("ledger ₹ data", com.arth.core.io.BackupCrypto.decrypt(data, "correct horse".toCharArray()))
+        var failed = false
+        try { com.arth.core.io.BackupCrypto.decrypt(data, "wrong".toCharArray()) } catch (e: com.arth.core.io.BackupCrypto.WrongPassphrase) { failed = true }
+        assertTrue(failed)
+    }
+
+    @Test fun sameScamMessageFromSmsAndNotificationGivesOneAlert() {
+        val text = "Your SBI account is blocked. Update KYC at http://sbi-kyc.xyz/u now"
+        var s = Pipeline.ingest(LedgerState(), sms("+919000000000", text, at(20, 10))).state
+        s = Pipeline.ingest(s, RawEvent(Source.NOTIFICATION, "+919000000000", text, at(20, 10, 1), "com.google.android.apps.messaging")).state
+        assertEquals(1, s.alerts.size)
+    }
+}
+
+class TaxSummaryTest {
+    @Test fun summaryIsValidJsonWithBothRegimes() {
+        val s = SampleData.build(NOW)
+        val c = TaxCalculator.compare(s, NOW)
+        @Suppress("UNCHECKED_CAST")
+        val m = Json.decode(com.arth.core.io.TaxSummary.json(c, s.taxProfile)) as Map<String, Any?>
+        assertEquals("New", m["recommended_regime"])
+        assertEquals(47268L, m["saving_inr"])
+        assertEquals(113100L, (m["new_regime"] as Map<String, Any?>)["total_tax_inr"])
+    }
+}
