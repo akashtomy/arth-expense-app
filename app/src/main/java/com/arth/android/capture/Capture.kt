@@ -67,12 +67,15 @@ class SmsReceiver : BroadcastReceiver() {
 
 /** One-time history import from the SMS inbox. Only reads; never writes or deletes messages. */
 object SmsInbox {
-    fun read(context: Context, sinceMs: Long, limit: Int = 5000): List<RawEvent> {
+    fun read(context: Context, sinceMs: Long, limit: Int = 5000): List<RawEvent> = readRange(context, sinceMs, Long.MAX_VALUE, limit)
+
+    /** Inbox messages received in [fromMs, toMs): used to scan one month. */
+    fun readRange(context: Context, fromMs: Long, toMs: Long, limit: Int = 5000): List<RawEvent> {
         val out = ArrayList<RawEvent>()
         val projection = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
         val cursor = context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI, projection,
-            "${Telephony.Sms.DATE} >= ?", arrayOf(sinceMs.toString()),
+            "${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} < ?", arrayOf(fromMs.toString(), toMs.toString()),
             "${Telephony.Sms.DATE} DESC",
         ) ?: return out
         cursor.use { c ->

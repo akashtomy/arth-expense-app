@@ -252,3 +252,43 @@ class TaxSummaryTest {
         assertEquals(113100L, (m["new_regime"] as Map<String, Any?>)["total_tax_inr"])
     }
 }
+
+class MonthReportTest {
+    @Test fun rescanningSameMessagesAddsNothing() {
+        val events = listOf(
+            sms("AD-ICICIT-S", "INR 649.00 spent on ICICI Bank Card XX9087 on 15-Nov-26 at NETFLIX. Avl Lmt: INR 1,20,000.00.", at(15, 7)),
+            sms("VM-HDFCBK-S", "Sent Rs.486.00 From HDFC Bank A/C *4521 To SWIGGY On 28/11/26 Ref 433812345601", at(28, 20)),
+        )
+        var s = LedgerState()
+        events.forEach { s = Pipeline.ingest(s, it).state }
+        val first = s.txns.size
+        events.forEach { s = Pipeline.ingest(s, it).state }
+        assertEquals(first, s.txns.size)
+        assertEquals(2, first)
+        // Round trip keeps the fingerprints, so a scan after restarting the app is safe too.
+        s = LedgerCodec.decode(LedgerCodec.encode(s))
+        events.forEach { s = Pipeline.ingest(s, it).state }
+        assertEquals(2, s.txns.size)
+    }
+
+    @Test fun reportForSampleMonth() {
+        val s = SampleData.build(NOW)
+        val oct = java.time.YearMonth.of(2026, 10)
+        val r = com.arth.core.engine.MonthReport.build(s, oct, NOW)
+        assertEquals(Money.rupees(1_12_000), r.incomePaise)
+        assertEquals(31, r.daily.size)
+        assertEquals(r.spendPaise, r.daily.sum())
+        assertEquals("rent", r.categories.first().categoryId)
+        assertEquals(100, r.categories.sumOf { it.sharePct }.let { if (it in 98..102) 100 else it })
+        assertTrue(r.payees.isNotEmpty())
+        assertTrue(r.observations.any { it.contains("biggest expense") })
+        assertEquals(31, r.daysCounted)
+        assertNotNull(r.changeVsPrevPct)
+    }
+
+    @Test fun emptyMonthIsEmpty() {
+        val r = com.arth.core.engine.MonthReport.build(LedgerState(), java.time.YearMonth.of(2026, 3), NOW)
+        assertTrue(r.isEmpty)
+        assertTrue(r.observations.isEmpty())
+    }
+}

@@ -16,7 +16,11 @@ fun InsightsScreen(state: LedgerState, nav: Nav) {
     val now = System.currentTimeMillis()
     val insights = AdvisorEngine.insights(state, now)
     ScreenColumn {
-        Header("Insights", subtitle = "From your own payments")
+        Header("Insights", subtitle = "From your own payments") {
+            TextButton(onClick = { nav.go(Screen.Monthly(com.arth.core.engine.Time.month(now).toString())) }) {
+                Text("Monthly report", color = C.green, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (insights.isEmpty()) {
             Panel {
                 Text("Nothing to flag yet", style = Label)

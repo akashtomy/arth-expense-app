@@ -39,6 +39,8 @@ object Pipeline {
     fun ingest(state: LedgerState, e: RawEvent, idGen: () -> String = { UUID.randomUUID().toString() }): Result {
         val sender = e.sender.trim()
         val text = e.text.trim()
+        val key = e.fingerprint
+        if (state.txns.any { key in it.msgKeys }) return Result(state, Outcome.Ignored("already read"))
         if (text.isEmpty() && (e.source != Source.NOTIFICATION || sender.isEmpty())) return Result(state, Outcome.Ignored("empty"))
 
         // Notifications from UPI and bank apps have their own format; SMS apps carry the bank's SMS.
@@ -96,6 +98,7 @@ object Pipeline {
                 vpa = existing.vpa ?: p.vpa,
                 accountId = existing.accountId ?: accountFor(state, p)?.id,
                 confidence = maxOf(existing.confidence, p.confidence),
+                msgKeys = (existing.msgKeys + e.fingerprint).takeLast(4),
             )
             val next = state.copy(txns = state.txns.map { if (it.id == existing.id) merged else it })
             return Result(next, Outcome.Merged(merged))
@@ -144,6 +147,7 @@ object Pipeline {
             rawText = if (retentionMs > 0) e.text else null,
             rawExpiresAt = if (retentionMs > 0) e.receivedAt + retentionMs else null,
             foreign = p.foreign,
+            msgKeys = listOf(e.fingerprint),
         )
 
         // 4. Scam check against the person's own history.

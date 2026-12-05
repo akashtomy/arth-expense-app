@@ -98,6 +98,19 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                     Stat("Saved", Money.format(summary.savedPaise), C.green, Modifier.weight(1f))
                 }
             }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.card)
+                        .clickable { nav.go(Screen.Monthly(month.toString())) }.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Monthly report", style = Body.copy(fontWeight = FontWeight.SemiBold))
+                        Text("Scan a month's messages and see where the money went", style = Small)
+                    }
+                    Text("Open", color = C.green, fontWeight = FontWeight.SemiBold)
+                }
+            }
             if (review > 0) item {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.amberTint).clickable { nav.go(Screen.Review(null)) }.padding(12.dp),

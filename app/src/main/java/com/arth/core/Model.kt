@@ -21,7 +21,10 @@ data class RawEvent(
     val text: String,
     val receivedAt: Long,
     val packageName: String? = null,
-)
+) {
+    /** Same message read twice (e.g. scanning a month again) gives the same key. */
+    val fingerprint: String get() = "${source.name}|${receivedAt / 1000}|${(sender.trim() + "|" + text.trim()).hashCode()}"
+}
 
 /** What a parser could read from one message. */
 data class ParsedTxn(
@@ -67,6 +70,8 @@ data class Txn(
     val rawText: String? = null,
     val rawExpiresAt: Long? = null,
     val foreign: Boolean = false,
+    /** Fingerprints of the messages already read for this payment, so a re-scan never adds it twice. */
+    val msgKeys: List<String> = emptyList(),
 ) {
     /** Stable key for a counterparty: the UPI ID when known, else the cleaned payee name. */
     val counterpartyKey: String get() = (vpa ?: payee).lowercase().trim()

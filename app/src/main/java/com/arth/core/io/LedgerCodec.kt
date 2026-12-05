@@ -37,7 +37,7 @@ object LedgerCodec {
                     "ch" to it.channel.name, "at" to it.occurredAt, "payee" to it.payee, "vpa" to it.vpa, "ref" to it.reference,
                     "cat" to it.categoryId, "st" to it.status.name, "src" to it.sources.map { s -> s.name },
                     "conf" to it.confidence, "note" to it.note, "tax" to it.taxTag.name, "raw" to it.rawText,
-                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign)
+                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys)
             },
             "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
             "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise) },
@@ -83,6 +83,7 @@ object LedgerCodec {
                     confidence = (it["conf"] as? Number)?.toDouble() ?: 0.5, note = it.s("note"),
                     taxTag = enumOr(it["tax"], TaxTag.NONE), rawText = it["raw"] as String?, rawExpiresAt = it.ln("rawExp"),
                     foreign = it.b("fx"),
+                    msgKeys = ((it["keys"] as? List<Any?>) ?: emptyList()).map { k -> k.toString() },
                 )
             },
             budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
