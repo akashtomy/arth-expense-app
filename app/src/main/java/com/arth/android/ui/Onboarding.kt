@@ -121,12 +121,13 @@ fun WelcomeScreen(repo: Repository, nav: Nav) {
 
 @Composable
 fun SourcesScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: Int) {
-    SourcesContent(repo, state, resumeTick, showContinue = !state.settings.onboarded, onContinue = { nav.go(Screen.Accounts) }, onBack = { nav.back() })
+    SourcesContent(repo, state, resumeTick, showContinue = !state.settings.onboarded, onContinue = { nav.go(Screen.Accounts) }, onBack = { nav.back() },
+        onGmail = { nav.go(Screen.Email) })
 }
 
 /** Shared by onboarding and the Privacy centre. */
 @Composable
-fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showContinue: Boolean, onContinue: () -> Unit, onBack: (() -> Unit)?) {
+fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showContinue: Boolean, onContinue: () -> Unit, onBack: (() -> Unit)?, onGmail: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_VARIABLE") val tick = resumeTick // re-read system state when returning from Settings
@@ -155,7 +156,7 @@ fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showCo
 
         if (!BuildConfig.CAPTURE_ENABLED) Panel(color = C.amberTint, borderColor = C.amberTint) {
             Text("This is Arth Lite", style = Label)
-            Text("Lite has no SMS or notification access, so Google Play Protect lets it install from a browser. Add payments by sharing a bank SMS to Arth, pasting it in Privacy › Test a bank SMS, or importing a CSV statement. The full version captures payments automatically.",
+            Text("Lite has no SMS or notification access, so it installs from a browser. It reads bank alert emails from Gmail; you can also share a bank SMS to Arth or import a CSV statement.",
                 style = Body.copy(fontSize = 13.sp))
         }
 
@@ -216,6 +217,18 @@ fun SourcesContent(repo: Repository, state: LedgerState, resumeTick: Int, showCo
                 )
             }
             importMsg?.let { Text(it, style = Small.copy(color = C.green)) }
+        }
+
+        Panel(borderColor = if (state.settings.emailAccounts.isNotEmpty()) C.green else C.border) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Bank emails (Gmail)", style = Label)
+                    Text(if (state.settings.emailAccounts.isEmpty()) "Alerts and card spends your banks email you. Read-only; other emails are never opened."
+                        else "${state.settings.emailAccounts.size} Gmail account${if (state.settings.emailAccounts.size == 1) "" else "s"} connected",
+                        style = Body.copy(color = C.muted, fontSize = 13.sp))
+                }
+                TextButton(onClick = onGmail) { Text(if (state.settings.emailAccounts.isEmpty()) "Connect" else "Manage", color = C.green, fontWeight = FontWeight.SemiBold) }
+            }
         }
 
         Panel {

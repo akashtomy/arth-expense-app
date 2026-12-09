@@ -48,6 +48,6 @@ jobs:
           name: Arth test build ${{ github.run_number }}
           prerelease: true
           body: |
-            arth-lite.apk: installs from a browser (no SMS or notification access).
+            arth-lite.apk: installs from a browser. Reads bank emails from Gmail; no SMS or notification access.
             arth-full.apk: automatic capture; install from a computer with `adb install arth-full.apk` (Play Protect blocks it from a browser).
           files: out/*.apk

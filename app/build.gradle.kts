@@ -12,8 +12,8 @@ android {
         applicationId = "com.arth.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.4.1"
     }
 
     // One fixed test key, so every GitHub build installs as an update over the previous one.
@@ -34,10 +34,10 @@ android {
             dimension = "capture"
             buildConfigField("boolean", "CAPTURE_ENABLED", "true")
         }
-        // Lite: no SMS or notification access, so it installs from a browser without Play Protect blocking it.
+        // Lite: no SMS or notification access, so it installs from a browser. Reads bank emails from Gmail.
         create("lite") {
             dimension = "capture"
-            applicationIdSuffix = ".lite"
+            // Same package as Full, so Google sign-in for Gmail works with the one OAuth client.
             resValue("string", "app_name", "Arth Lite")
             buildConfigField("boolean", "CAPTURE_ENABLED", "false")
         }
@@ -80,8 +80,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
-    // Gmail sign-in (read-only bank emails), Full build only. Lite stays fully offline.
-    "fullImplementation"("com.google.android.gms:play-services-auth:21.2.0")
+    // Gmail sign-in (read-only bank emails), in both builds.
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
 
     testImplementation("junit:junit:4.13.2")
 }

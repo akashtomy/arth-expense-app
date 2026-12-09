@@ -98,8 +98,8 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
         }
         SectionTitle("What Arth can read")
         if (!BuildConfig.CAPTURE_ENABLED) Panel {
-            Text("Arth Lite: no automatic capture", style = Body)
-            Text("Share or paste bank SMS, or import CSV statements. The full version reads payment notifications and bank SMS.", style = Small)
+            Text("Arth Lite: no SMS or notification access", style = Body)
+            Text("Reads bank emails from Gmail. Share or paste bank SMS, or import CSV statements. The full version also reads payment notifications and bank SMS.", style = Small)
         } else Panel(onClick = { nav.go(Screen.Sources) }) {
             Row { Text("Payment notifications", style = Body, modifier = Modifier.weight(1f)); Text(if (listenerOn && state.settings.notificationsEnabled) "On" else "Off", style = Small) }
             Row { Text("Bank SMS", style = Body, modifier = Modifier.weight(1f)); Text(if (state.settings.smsEnabled) "On" else "Off", style = Small) }
@@ -149,7 +149,7 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Scan and notify every evening", style = Body)
-                    Text(if (BuildConfig.CAPTURE_ENABLED) "Reads new bank SMS and bank emails, then tells you what was captured" else "Tells you what was added that day", style = Small)
+                    Text(if (BuildConfig.CAPTURE_ENABLED) "Reads new bank SMS and bank emails, then tells you what was captured" else "Reads new bank emails, then tells you what was added that day", style = Small)
                 }
                 Switch(state.settings.dailySummary, { on ->
                     repo.update { it.copy(settings = it.settings.copy(dailySummary = on)) }

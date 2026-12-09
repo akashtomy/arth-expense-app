@@ -19,7 +19,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Full build: Gmail access through Google Play services (read-only scope), and the only network code in the app.
+ * Gmail access through Google Play services (read-only scope), and the only network code in the app.
  * Every request is checked against [Gmail.isAllowedUrl], so the app can reach nothing but the Gmail API.
  */
 object GmailAccess {

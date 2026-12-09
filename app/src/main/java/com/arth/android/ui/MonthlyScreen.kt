@@ -76,7 +76,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
         scope.launch {
             scanResult = withContext(Dispatchers.IO) {
                 try {
-                    val events = SmsInbox.readRange(context, Time.startOfMonth(m), Time.endOfMonthExclusive(m))
+                    val events = if (BuildConfig.CAPTURE_ENABLED) SmsInbox.readRange(context, Time.startOfMonth(m), Time.endOfMonthExclusive(m)) else emptyList()
                     val outcomes = repo.ingestAll(events)
                     // Old warnings from a past month are history: keep them listed without alarming.
                     if (m.isBefore(current)) repo.update { s ->
@@ -87,7 +87,8 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
                     val added = outcomes.count { it is Pipeline.Outcome.Added }
                     val known = outcomes.count { it is Pipeline.Outcome.Merged || (it is Pipeline.Outcome.Ignored && it.reason == "already read") }
                     val warnings = outcomes.count { it is Pipeline.Outcome.AlertOnly }
-                    "Read ${events.size} messages from ${Time.monthLabel(m)}: $added new payment${if (added == 1) "" else "s"}, $known already in Arth" +
+                    if (!BuildConfig.CAPTURE_ENABLED) null
+                    else "Read ${events.size} messages from ${Time.monthLabel(m)}: $added new payment${if (added == 1) "" else "s"}, $known already in Arth" +
                         (if (warnings > 0) ", $warnings suspicious message${if (warnings == 1) "" else "s"}" else "") + "."
                 } catch (e: SecurityException) {
                     "SMS access is off. Allow it to scan messages."
@@ -100,7 +101,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
                 val mail = withContext(Dispatchers.IO) {
                     runCatching { MailSync.syncRange(context, repo, Time.startOfMonth(m), Time.endOfMonthExclusive(m)) }.getOrElse { emptyList() }
                 }
-                if (mail.isNotEmpty()) scanResult = (scanResult ?: "") + "\n" + MailSync.summary(mail)
+                if (mail.isNotEmpty()) scanResult = listOfNotNull(scanResult, MailSync.summary(mail)).joinToString("\n")
             }
             scanning = false
         }
@@ -148,8 +149,18 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
                 }
             } else {
                 Text("Add this month's payments", style = Label)
-                Text("Arth Lite cannot read SMS. Import your bank's CSV statement for ${Time.monthLabel(month)}, or share bank SMS to Arth one by one.",
+                Text("Arth Lite cannot read SMS. Read your bank emails from Gmail, import your bank's CSV statement for ${Time.monthLabel(month)}, or share bank SMS to Arth one by one.",
                     style = Body.copy(color = C.muted, fontSize = 13.sp))
+                if (scanning) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = C.green, strokeWidth = 2.dp, modifier = Modifier.height(20.dp))
+                        Text("Reading bank emails…", style = Body)
+                    }
+                } else if (state.settings.emailAccounts.isNotEmpty()) {
+                    PrimaryButton("Read bank emails for ${Time.monthLabel(month)}") { scan() }
+                } else {
+                    SecondaryButton("Connect Gmail", fg = C.green) { nav.go(Screen.Email) }
+                }
                 SecondaryButton("Import a statement", fg = C.green) { showStatement = true }
             }
             scanResult?.let { Text(it, style = Body.copy(color = C.green, fontSize = 13.sp)) }

@@ -1,8 +1,9 @@
 # Arth — on-device personal finance for India
 
 Arth tracks spending from bank SMS and payment-app notifications, plans a monthly budget, compares the old and
-new income-tax regimes, and warns about scam messages and suspicious payments. Everything stays on the phone:
-the app has **no internet permission**, and its data is encrypted with a key held in the Android Keystore.
+new income-tax regimes, and warns about scam messages and suspicious payments. Everything stays on the phone,
+encrypted with a key held in the Android Keystore. The only network access is to the Gmail API (read-only), if you
+connect Gmail to read bank alert emails; the code refuses every other host.
 
 ## Install on your phone (test build)
 
@@ -10,8 +11,10 @@ Each build has two APKs under *Releases*:
 
 | File | Installs from | Captures payments automatically |
 | --- | --- | --- |
-| `arth-lite.apk` | Your phone's browser | No: share or paste bank SMS, or import CSV statements |
-| `arth-full.apk` | A computer over USB (`adb install arth-full.apk`) | Yes: payment notifications and bank SMS |
+| `arth-lite.apk` | Your phone's browser | Bank emails from Gmail; share or paste bank SMS, or import CSV statements |
+| `arth-full.apk` | A computer over USB (`adb install arth-full.apk`) | Also payment notifications and bank SMS |
+
+Both use the package `com.arth.app`, so one replaces the other (installing Full over Lite keeps your data).
 
 Google Play Protect's enhanced fraud protection in India blocks apps that request SMS or notification access when they
 are installed from a browser, messaging app or file manager. Installing over USB with `adb` is not blocked. A Play Store
