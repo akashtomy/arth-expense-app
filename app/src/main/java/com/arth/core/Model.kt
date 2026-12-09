@@ -4,7 +4,7 @@ import com.arth.core.tax.TaxRulesCatalog
 
 enum class Direction { DEBIT, CREDIT }
 enum class Channel { UPI, CARD, IMPS, NEFT, RTGS, ATM, NETBANKING, WALLET, CASH, OTHER }
-enum class Source { SMS, NOTIFICATION, STATEMENT, MANUAL, SAMPLE }
+enum class Source { SMS, NOTIFICATION, STATEMENT, MANUAL, SAMPLE, EMAIL }
 enum class TxnStatus { CONFIRMED, NEEDS_REVIEW }
 enum class AccountType { SAVINGS, CREDIT_CARD, WALLET, UNKNOWN }
 enum class CategoryGroup { NEED, WANT, SAVING, INCOME, TRANSFER }
@@ -98,6 +98,17 @@ data class Alert(
     val status: AlertStatus = AlertStatus.OPEN,
 )
 
+/** A Gmail account the person connected. Only bank alert emails are read, and only on this phone. */
+data class EmailAccount(
+    val email: String,
+    val addedAt: Long,
+    val lastSyncAt: Long = 0,
+    /** Google asked for consent again (e.g. access expired or was removed): the person must reconnect. */
+    val needsReconnect: Boolean = false,
+    val lastError: String? = null,
+    val emailsRead: Long = 0,
+)
+
 data class Settings(
     val onboarded: Boolean = false,
     val adultConfirmed: Boolean = false,
@@ -113,6 +124,7 @@ data class Settings(
     val summaryHour: Int = 21,
     val lastScanAt: Long = 0,
     val lastSummaryAt: Long = 0,
+    val emailAccounts: List<EmailAccount> = emptyList(),
 )
 
 data class TaxProfile(

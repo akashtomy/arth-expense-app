@@ -173,4 +173,5 @@ fun sourceName(s: Source) = when (s) {
     Source.STATEMENT -> "Statement"
     Source.MANUAL -> "Added by you"
     Source.SAMPLE -> "Sample data"
+    Source.EMAIL -> "Bank email"
 }

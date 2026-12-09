@@ -13,6 +13,7 @@ import com.arth.core.Direction
 import com.arth.core.Goal
 import com.arth.core.LedgerState
 import com.arth.core.PlanStyle
+import com.arth.core.EmailAccount
 import com.arth.core.Settings
 import com.arth.core.Severity
 import com.arth.core.Source
@@ -49,7 +50,11 @@ object LedgerCodec {
             "settings" to s.settings.let {
                 mapOf("onboarded" to it.onboarded, "adult" to it.adultConfirmed, "salary" to it.salaryPaise, "payday" to it.payday.toLong(),
                     "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
-                    "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt)
+                    "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt,
+                    "email" to it.emailAccounts.map { a ->
+                        mapOf("addr" to a.email, "added" to a.addedAt, "sync" to a.lastSyncAt, "reconnect" to a.needsReconnect,
+                            "err" to a.lastError, "read" to a.emailsRead)
+                    })
             },
             "tax" to s.taxProfile.let {
                 mapOf("year" to it.taxYear, "age" to it.ageBand.name, "gross" to it.grossSalaryPaise, "basic" to it.basicSalaryPaise,
@@ -105,6 +110,9 @@ object LedgerCodec {
                 dailySummary = (settings["daily"] as? Boolean) ?: true,
                 summaryHour = (settings.ln("hour") ?: 21L).toInt(),
                 lastScanAt = settings.l("lastScan"), lastSummaryAt = settings.l("lastSummary"),
+                emailAccounts = ((settings["email"] as? List<Map<String, Any?>>) ?: emptyList()).map {
+                    EmailAccount(it.s("addr"), it.l("added"), it.l("sync"), it.b("reconnect"), it["err"] as String?, it.l("read"))
+                },
             ),
             taxProfile = TaxProfile(
                 taxYear = (tax["year"] as? String) ?: t.taxYear, ageBand = enumOr(tax["age"], t.ageBand),

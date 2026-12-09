@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- Scam and budget alerts. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- No INTERNET permission: the app cannot send data anywhere. -->
+    <!-- No INTERNET permission here. The Full build adds it only for reading bank emails from Gmail (see src/full). -->
 
     <queries>
         <package android:name="com.snapwork.hdfc" />

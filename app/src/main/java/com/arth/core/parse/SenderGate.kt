@@ -68,12 +68,17 @@ object SenderGate {
      */
     fun verdict(sender: String, text: String): Verdict {
         val info = inspect(sender)
+        return textVerdict(text, promotional = info.isPromotional, fromPhoneNumber = info.isPhoneNumber)
+    }
+
+    /** The same rules on the message text alone, for senders that are not SMS headers (bank emails). */
+    fun textVerdict(text: String, promotional: Boolean = false, fromPhoneNumber: Boolean = false): Verdict {
         if (isOtp(text) && !strongTxnWords.containsMatchIn(text)) return Verdict.DROP
-        if (info.isPromotional) return Verdict.CHECK_FOR_SCAM
+        if (promotional) return Verdict.CHECK_FOR_SCAM
         if (isFailed(text) || isFutureOrStatement(text)) return Verdict.DROP
         if (looksTransactional(text)) {
             // A "credit" from a mobile number is a classic fake; let the scam guard see it, never the ledger.
-            return if (info.isPhoneNumber) Verdict.CHECK_FOR_SCAM else Verdict.TRANSACTION
+            return if (fromPhoneNumber) Verdict.CHECK_FOR_SCAM else Verdict.TRANSACTION
         }
         return Verdict.CHECK_FOR_SCAM
     }

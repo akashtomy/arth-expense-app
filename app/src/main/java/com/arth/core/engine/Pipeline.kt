@@ -13,6 +13,7 @@ import com.arth.core.Severity
 import com.arth.core.Source
 import com.arth.core.Txn
 import com.arth.core.TxnStatus
+import com.arth.core.mail.EmailGate
 import com.arth.core.parse.NotificationParser
 import com.arth.core.parse.SenderGate
 import com.arth.core.parse.SmsParser
@@ -26,6 +27,8 @@ import kotlin.math.abs
 object Pipeline {
     const val AUTO_CONFIRM_CONFIDENCE = 0.75
     private const val DEDUPE_WINDOW = 15 * Time.MINUTE
+    /** Bank alert emails can arrive well after the SMS for the same payment. */
+    private const val EMAIL_DEDUPE_WINDOW = 3 * Time.HOUR
 
     sealed class Outcome {
         data class Added(val txn: Txn, val alert: Alert?) : Outcome()
@@ -50,6 +53,21 @@ object Pipeline {
         if (e.source == Source.NOTIFICATION && e.packageName != null && pkgKind == null) {
             return Result(state, Outcome.Ignored("app not on allow-list"))
         }
+        // Bank alert emails: only known bank domains; the text is read like an SMS, never scam-checked
+        // (a bank newsletter is not a threat, and look-alike domains never pass the gate).
+        if (e.source == Source.EMAIL) {
+            val institution = EmailGate.institution(sender) ?: return Result(state, Outcome.Ignored("not a bank email"))
+            return when (SenderGate.textVerdict(text)) {
+                SenderGate.Verdict.DROP -> Result(state, Outcome.Ignored("otp, failed, future or statement"))
+                SenderGate.Verdict.CHECK_FOR_SCAM ->
+                    balanceUpdate(state, institution, text, e.receivedAt, idGen) ?: Result(state, Outcome.Ignored("not a payment"))
+                SenderGate.Verdict.TRANSACTION -> {
+                    val p = SmsParser.parse(text, institution) ?: return Result(state, Outcome.Ignored("no payment found"))
+                    commit(state, p, e, idGen)
+                }
+            }
+        }
+
         val treatAsSms = e.source != Source.NOTIFICATION || pkgKind == NotificationParser.Kind.SMS_APP
 
         val parsed: ParsedTxn?
@@ -57,7 +75,8 @@ object Pipeline {
             when (SenderGate.verdict(sender, text)) {
                 SenderGate.Verdict.DROP -> return Result(state, Outcome.Ignored("otp, failed, future or statement"))
                 SenderGate.Verdict.CHECK_FOR_SCAM -> {
-                    balanceUpdate(state, sender, text, e.receivedAt, idGen)?.let { return it }
+                    val bank = SenderGate.inspect(sender)
+                    if (bank.isKnownBank) balanceUpdate(state, bank.institution!!, text, e.receivedAt, idGen)?.let { return it }
                     return checkMessage(state, sender, text, e.receivedAt, idGen)
                 }
                 SenderGate.Verdict.TRANSACTION -> {
@@ -73,14 +92,12 @@ object Pipeline {
     }
 
     /** "Avl Bal for A/c XX3310 is Rs 52,310" from a bank: keep the balance, nothing else. */
-    private fun balanceUpdate(state: LedgerState, sender: String, text: String, at: Long, idGen: () -> String): Result? {
-        val info = SenderGate.inspect(sender)
-        if (!info.isKnownBank) return null
+    private fun balanceUpdate(state: LedgerState, institution: String, text: String, at: Long, idGen: () -> String): Result? {
         val (last4, bal) = SmsParser.balanceOnly(text) ?: return null
-        val existing = state.accounts.firstOrNull { it.last4 == last4 && it.institution == info.institution }
+        val existing = state.accounts.firstOrNull { it.last4 == last4 && it.institution == institution }
             ?: state.accounts.firstOrNull { it.last4 == last4 }
         if (existing != null && (existing.lastBalanceAt ?: 0) > at) return Result(state, Outcome.Ignored("older balance"))
-        val acc = (existing ?: Account(idGen(), info.institution ?: "Bank", AccountType.SAVINGS, last4))
+        val acc = (existing ?: Account(idGen(), institution, AccountType.SAVINGS, last4))
             .copy(lastBalancePaise = bal, lastBalanceAt = at)
         val accounts = if (existing == null) state.accounts + acc else state.accounts.map { if (it.id == acc.id) acc else it }
         return Result(state.copy(accounts = accounts), Outcome.BalanceUpdated(last4, bal))
@@ -209,7 +226,7 @@ object Pipeline {
         val candidates = state.txns.filter {
             it.amountPaise == p.amountPaise && it.direction == p.direction && (
                 if (dayMatch || Source.STATEMENT in it.sources) Time.date(it.occurredAt) == Time.date(e.receivedAt)
-                else abs(it.occurredAt - e.receivedAt) <= DEDUPE_WINDOW
+                else abs(it.occurredAt - e.receivedAt) <= (if (e.source == Source.EMAIL || Source.EMAIL in it.sources) EMAIL_DEDUPE_WINDOW else DEDUPE_WINDOW)
             )
         }
         // Same bank reference = same payment, whatever the source.

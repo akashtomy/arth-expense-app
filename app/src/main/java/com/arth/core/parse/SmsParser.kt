@@ -18,7 +18,7 @@ object SmsParser {
     private val balance = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|bal(?:ance)?\\s*(?:is|:))\\s*(?::|is)?\\s*$CUR?\\s*$AMT")
     private val limitPhrase = Regex("(?i)(?:avl\\.?\\s*(?:lmt|limit)|available\\s+(?:credit\\s+)?limit)\\s*:?\\s*$CUR?\\s*$AMT")
 
-    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred (?:to|from))")
+    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred (?:to|from)|used for (?:a )?(?:transaction|purchase|payment))")
     private val creditWords = Regex("(?i)\\b(credited|received|deposited|refund(?:ed)?|reversed|cr\\b)")
     private val balanceOnlyLine = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|balance)\\s*(?:for|in|of)?.{0,40}?(?:is|:|of)?\\s*(?:rs\\.?|inr|₹)\\s*([\\d,]+(?:\\.\\d{1,2})?)")
 
@@ -36,7 +36,7 @@ object SmsParser {
     private val cardHint = Regex("(?i)\\b(credit card|debit card|card)\\b")
     private val vpa = Regex("([a-zA-Z0-9][a-zA-Z0-9.\\-_]{1,255}@[a-zA-Z][a-zA-Z0-9]{1,63})")
     private val upiPath = Regex("(?i)UPI/(?:P2[AM]|CR|DR)?/?(\\d{10,16})/([^/\\n]+)")
-    private val reference = Regex("(?i)(?:upi\\s*ref(?:erence)?(?:\\s*no)?|ref(?:erence)?\\s*(?:no|number|id)?|refno|rrn|utr(?:\\s*no)?|txn\\s*id|upi)[\\s:.#-]*(\\d{10,16})")
+    private val reference = Regex("(?i)(?:upi\\s*ref(?:erence)?(?:\\s*no)?|ref(?:erence)?\\s*(?:no|number|id)?|refno|rrn|utr(?:\\s*no)?|txn\\s*id|upi)[\\s:.#-]*(?:is[\\s:]*)?(\\d{10,16})")
 
     private val payeePatterns: List<Regex> = listOf(
         Regex("(?i)\\bat\\s+([A-Za-z0-9&'.@ _*-]{2,40}?)(?=\\s+(?:on|via|using|for|txn|ref|avl|\\d)|[.;,]|$)"),

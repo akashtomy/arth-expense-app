@@ -45,6 +45,7 @@ sealed interface Screen {
     data class TestMessage(val prefill: String?) : Screen
     /** Month as "2026-11". */
     data class Monthly(val month: String) : Screen
+    data object Email : Screen
 }
 
 /** Everything a screen needs: current data, the repository, and navigation. */
@@ -127,6 +128,7 @@ fun AppRoot(repo: Repository, resumeTick: Int, pendingAlertId: MutableState<Stri
                 Screen.TaxProfileEdit -> TaxProfileScreen(repo, state, nav)
                 is Screen.TestMessage -> TestMessageScreen(repo, nav, s.prefill)
                 is Screen.Monthly -> MonthlyScreen(repo, state, nav, s.month)
+                Screen.Email -> EmailScreen(repo, state, nav)
             }
         }
     }

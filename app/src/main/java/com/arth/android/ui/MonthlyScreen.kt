@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.arth.android.capture.SmsInbox
 import com.arth.android.data.Repository
+import com.arth.android.mail.MailSync
 import com.arth.app.BuildConfig
 import com.arth.core.AlertStatus
 import com.arth.core.Categories
@@ -94,6 +95,13 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
                     "Scan failed: ${e.message}"
                 }
             }
+            // Bank alert emails for the same month, from every connected Gmail account.
+            if (repo.state.value.settings.emailAccounts.isNotEmpty()) {
+                val mail = withContext(Dispatchers.IO) {
+                    runCatching { MailSync.syncRange(context, repo, Time.startOfMonth(m), Time.endOfMonthExclusive(m)) }.getOrElse { emptyList() }
+                }
+                if (mail.isNotEmpty()) scanResult = (scanResult ?: "") + "\n" + MailSync.summary(mail)
+            }
             scanning = false
         }
     }
@@ -121,7 +129,8 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
         Panel {
             if (BuildConfig.CAPTURE_ENABLED) {
                 Text("Scan bank messages for ${Time.monthLabel(month)}", style = Label)
-                Text("Reads this month's SMS on the phone. Only bank and card alerts are kept; payments already in Arth are not added twice.",
+                Text("Reads this month's SMS on the phone" + (if (state.settings.emailAccounts.isNotEmpty()) " and bank emails from your connected Gmail" else "") +
+                    ". Only bank and card alerts are kept; payments already in Arth are not added twice.",
                     style = Body.copy(color = C.muted, fontSize = 13.sp))
                 if (scanning) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

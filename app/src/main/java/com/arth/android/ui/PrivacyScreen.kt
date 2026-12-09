@@ -91,7 +91,9 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
         Header("Privacy centre", subtitle = "You are in control")
         Panel(color = C.green, borderColor = C.green) {
             Text("Everything is on this phone, encrypted", style = Label.copy(color = androidx.compose.ui.graphics.Color.White))
-            Text("${state.txns.size} payments · ${state.accounts.size} accounts · ${"%.1f".format(repo.storedBytes() / 1024.0)} KB. This app has no internet permission, so nothing can be sent anywhere.",
+            Text("${state.txns.size} payments · ${state.accounts.size} accounts · ${"%.1f".format(repo.storedBytes() / 1024.0)} KB. " +
+                if (com.arth.android.mail.GmailAccess.available) "Internet is used only to fetch bank emails from Gmail, if you connect it; your data is never uploaded."
+                else "This app has no internet permission, so nothing can be sent anywhere.",
                 style = Body.copy(color = C.greenTint, fontSize = 13.sp))
         }
         SectionTitle("What Arth can read")
@@ -102,6 +104,15 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
             Row { Text("Payment notifications", style = Body, modifier = Modifier.weight(1f)); Text(if (listenerOn && state.settings.notificationsEnabled) "On" else "Off", style = Small) }
             Row { Text("Bank SMS", style = Body, modifier = Modifier.weight(1f)); Text(if (state.settings.smsEnabled) "On" else "Off", style = Small) }
             Text("Change sources", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+        }
+        if (com.arth.android.mail.GmailAccess.available) Panel(onClick = { nav.go(Screen.Email) }) {
+            val accounts = state.settings.emailAccounts
+            Row {
+                Text("Bank emails (Gmail)", style = Body, modifier = Modifier.weight(1f))
+                Text(if (accounts.isEmpty()) "Off" else "${accounts.size} account${if (accounts.size == 1) "" else "s"}", style = Small)
+            }
+            if (accounts.any { it.needsReconnect }) Text("Reconnect needed", style = Small.copy(color = C.red))
+            Text(if (accounts.isEmpty()) "Connect Gmail" else "Manage accounts", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
         }
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +149,7 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Scan and notify every evening", style = Body)
-                    Text(if (BuildConfig.CAPTURE_ENABLED) "Reads new bank SMS, then tells you what was captured" else "Tells you what was added that day", style = Small)
+                    Text(if (BuildConfig.CAPTURE_ENABLED) "Reads new bank SMS and bank emails, then tells you what was captured" else "Tells you what was added that day", style = Small)
                 }
                 Switch(state.settings.dailySummary, { on ->
                     repo.update { it.copy(settings = it.settings.copy(dailySummary = on)) }

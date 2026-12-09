@@ -20,6 +20,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.arth.android.ArthApp
 import com.arth.android.MainActivity
+import com.arth.android.mail.MailSync
 import com.arth.app.BuildConfig
 import com.arth.app.R
 import com.arth.core.AlertStatus
@@ -29,8 +30,8 @@ import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Runs once a day (default 9 pm): reads bank SMS that arrived since the last run, then posts a summary of
- * everything captured that day. Works offline; nothing leaves the phone.
+ * Runs once a day (default 9 pm): reads bank SMS that arrived since the last run, and new bank alert emails
+ * from connected Gmail accounts, then posts a summary of everything captured that day.
  */
 class DailyScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -52,10 +53,21 @@ class DailyScanWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
         }
 
-        // 2. Summary of what was captured since the last summary.
+        // 2. Bank alert emails from connected Gmail accounts (Full build only).
+        val mail = if (settings.emailAccounts.isNotEmpty()) {
+            try {
+                MailSync.syncAll(applicationContext, repo)
+            } catch (e: Exception) {
+                emptyList()
+            }
+        } else emptyList()
+
+        // 3. Summary of what was captured since the last summary.
         val s = repo.state.value
         val summarySince = if (s.settings.lastSummaryAt > 0) s.settings.lastSummaryAt else now - Time.DAY
-        val digest = DailyDigest.build(s, summarySince, now)
+        var digest = DailyDigest.build(s, summarySince, now)
+        val reconnect = mail.filter { it.needsReconnect }.map { it.email }
+        if (reconnect.isNotEmpty()) digest = digest.copy(lines = digest.lines + "Gmail needs reconnecting: ${reconnect.joinToString()}")
         if (settings.dailySummary) post(applicationContext, digest, openReview = s.txns.any { it.status == com.arth.core.TxnStatus.NEEDS_REVIEW && it.occurredAt > summarySince })
 
         repo.update { it.copy(settings = it.settings.copy(lastScanAt = now, lastSummaryAt = now)) }
