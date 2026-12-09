@@ -178,6 +178,64 @@ class MailTest {
         assertFalse(Gmail.isAllowedUrl("https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send"))
     }
 
+    // Formats below follow real alerts from BOBCARD and Axis Bank (names, digits and references changed).
+    private val bobcardPlain = "Dear Customer,\n\nThank you for using your BOBCARD **1234 for a transaction of INR 75.00 at upi-t shop on 09-12-2026.\n\n" +
+        "Following this transaction, the available balance on your card is Rs 12,740.26, with a total outstanding of Rs 12,184.74.\n\n" +
+        "For more details on this transaction, please log in to your BOBCARD at our mobile app or customer portal.Here, you can access your card details, " +
+        "view transactions, check reward points, access e-statements, and much more.if you haven't signed up yet, please do it now.\n\n" +
+        "If you have not authorized this transaction,please contact our customer helpline at 18001031006 immediately to report it.\n\n" +
+        "Explore exciting offers and benefits on your BOBCARD at www.bobcard.co.in.\n\nBest Regards,\n\nTeam BOBCARD"
+
+    @Test fun bobcardUpiOnCreditCard() {
+        val m = Gmail.parseMessage(gmailJson("b1", "donotreply@bobcard.in", "Transaction Confirmation on your BOBCARD", at(9, 17, 57), plain = bobcardPlain))!!
+        val e = Gmail.toRawEvent(m)!!
+        val r = Pipeline.ingest(LedgerState(), e)
+        val t = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals(7500L, t.amountPaise)
+        assertEquals(Direction.DEBIT, t.direction)
+        assertEquals("T Shop", t.payee)
+        val acc = r.state.accounts.single()
+        assertEquals("BOBCARD", acc.institution)
+        assertEquals("1234", acc.last4)
+        assertEquals(AccountType.CREDIT_CARD, acc.type)
+    }
+
+    @Test fun bobcardStatementIsNotAPayment() {
+        val plain = "| *MR A CUSTOMER,* |\n| Your latest e-statement for your *BOBCARD ending in 1234* for *December 2026 *is attached to this mail. |\n" +
+            "| *TOTAL AMOUNT DUE* *₹11,325.80DR* |\n| *MINIMUM AMOUNT DUE* *₹226.52* |\n| *PAYMENT DUE DATE* *20-12-2026* |"
+        val m = Gmail.parseMessage(gmailJson("b2", "BOBCARD <donotreply@bobcard.co.in>", "E-statement for your BOBCARD credit card ending in 1234 – December 2026", at(3, 18), plain = plain))!!
+        assertTrue(Pipeline.ingest(LedgerState(), Gmail.toRawEvent(m)!!).outcome is Pipeline.Outcome.Ignored)
+    }
+
+    @Test fun axisNeftCredit() {
+        val plain = "              02-12-2026 Dear Customer, Thank you for banking with us. We wish to inform you that your A/c no. XX1111 has been credited with " +
+            "INR 15000.00 on 02-12-2026 at 03:02:49 IST by NEFT/HDFCH01234567890/RAMESH. To check your available balance, please click here . " +
+            "Should you wish to reach us, please call 18001035577. Always open to help you. Regards, Axis Bank Ltd.\n\n" +
+            "****This is a system generated communication and does not require signature. **** E001001528_07_2023\n Please do not share your " +
+            "Internet Banking details, such as user ID/password or your Credit/Debit Card number/CVV/OTP with anyone."
+        val m = Gmail.parseMessage(gmailJson("x1", "Axis Bank Alerts <alerts@axis.bank.in>", "Credit transaction alert for Axis Bank A/c", at(2, 3, 5), plain = plain))!!
+        val r = Pipeline.ingest(LedgerState(), Gmail.toRawEvent(m)!!)
+        val t = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals(1500000L, t.amountPaise)
+        assertEquals(Direction.CREDIT, t.direction)
+        assertEquals(Channel.NEFT, t.channel)
+        assertEquals("HDFCH01234567890", t.reference)
+        assertEquals("Ramesh", t.payee)
+        assertEquals("Axis Bank", r.state.accounts.single().institution)
+        assertEquals("1111", r.state.accounts.single().last4)
+        assertEquals(AccountType.SAVINGS, r.state.accounts.single().type)
+    }
+
+    @Test fun bankOfBarodaOtpAndLoginMailsAreIgnored() {
+        val otp = "प्रिय ग्राहक / Dear Customer,\nPlease use EMAIL OTP *123456* for resetting Sign on Password/ Transaction Password/ Both Passwords in bob World Internet. Reference No: *BOB590*."
+        val m = Gmail.parseMessage(gmailJson("o1", "no-reply@bankofbaroda.bank.in", "Bank of Baroda - One Time Password (OTP) request", at(5, 19), plain = otp))!!
+        assertEquals("Bank of Baroda", EmailGate.institution(m.from))
+        assertTrue(Pipeline.ingest(LedgerState(), Gmail.toRawEvent(m)!!).outcome is Pipeline.Outcome.Ignored)
+        // Axis marketing mail comes from a different domain and is never fetched.
+        assertNull(EmailGate.institution("info@digital.axisbankmail.bank.in"))
+        assertTrue(Gmail.query(0, null).contains("bobcard.in"))
+    }
+
     @Test fun htmlEntitiesAndRupeeSign() {
         assertEquals("₹ 500 & more", HtmlText.toText("<p>&#8377;&nbsp;500 &amp; more</p>"))
         assertEquals("₹500", HtmlText.toText("<span>&#x20B9;500</span>"))

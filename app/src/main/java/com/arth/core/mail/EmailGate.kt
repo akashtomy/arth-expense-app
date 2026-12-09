@@ -8,7 +8,7 @@ package com.arth.core.mail
 object EmailGate {
     /** Sender domain (or a parent domain) to the institution name used for SMS. */
     private val domains: Map<String, String> = linkedMapOf(
-        "hdfcbank.net" to "HDFC Bank", "hdfcbank.com" to "HDFC Bank", "hdfc.bank.in" to "HDFC Bank",
+        "hdfcbank.net" to "HDFC Bank", "hdfcbank.com" to "HDFC Bank", "hdfc.bank.in" to "HDFC Bank", "hdfcbank.bank.in" to "HDFC Bank",
         "icicibank.com" to "ICICI Bank", "icici.bank.in" to "ICICI Bank",
         "sbi.co.in" to "SBI", "sbi.bank.in" to "SBI", "sbicard.com" to "SBI Card",
         "axisbank.com" to "Axis Bank", "axis.bank.in" to "Axis Bank",
@@ -20,6 +20,8 @@ object EmailGate {
         "aubank.in" to "AU Bank", "au.bank.in" to "AU Bank",
         "rblbank.com" to "RBL Bank", "rbl.bank.in" to "RBL Bank",
         "bankofbaroda.com" to "Bank of Baroda", "bankofbaroda.co.in" to "Bank of Baroda", "bankofbaroda.bank.in" to "Bank of Baroda",
+        // Bank of Baroda's credit cards are issued by BOBCARD Ltd, which mails from its own domains.
+        "bobcard.in" to "BOBCARD", "bobcard.co.in" to "BOBCARD", "bobfinancial.com" to "BOBCARD",
         "pnb.co.in" to "PNB", "pnb.bank.in" to "PNB",
         "canarabank.com" to "Canara Bank", "canarabank.bank.in" to "Canara Bank",
         "unionbankofindia.co.in" to "Union Bank", "unionbankofindia.bank.in" to "Union Bank",
@@ -50,7 +52,8 @@ object EmailGate {
     private val footerMarkers = Regex(
         "(?i)(if you (?:have )?not (?:done|authori[sz]ed|initiated|made)|if this (?:was|is) not|not you\\?|warm regards|regards,|" +
             "yours sincerely|disclaimer|this is a (?:system|computer)[- ]generated|please do not reply|do not reply to this|" +
-            "for any (?:queries|query|assistance)|never share your|to unsubscribe|click here|call us at|customer care|stay safe)"
+            "for any (?:queries|query|assistance)|for (?:more|further) details|to check your available balance|never share your|" +
+            "to unsubscribe|click here|call us at|customer care|stay safe)"
     )
     private val greeting = Regex("(?i)^\\s*(dear\\s+[^,\\n]{0,40}[,\\n]|hello\\s+[^,\\n]{0,40}[,\\n]|hi\\s+[^,\\n]{0,40}[,\\n])")
 

@@ -18,7 +18,7 @@ object SmsParser {
     private val balance = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|bal(?:ance)?\\s*(?:is|:))\\s*(?::|is)?\\s*$CUR?\\s*$AMT")
     private val limitPhrase = Regex("(?i)(?:avl\\.?\\s*(?:lmt|limit)|available\\s+(?:credit\\s+)?limit)\\s*:?\\s*$CUR?\\s*$AMT")
 
-    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred (?:to|from)|used for (?:a )?(?:transaction|purchase|payment))")
+    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred (?:to|from)|used for (?:a )?(?:transaction|purchase|payment)|thank you for using your)")
     private val creditWords = Regex("(?i)\\b(credited|received|deposited|refund(?:ed)?|reversed|cr\\b)")
     private val balanceOnlyLine = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|balance)\\s*(?:for|in|of)?.{0,40}?(?:is|:|of)?\\s*(?:rs\\.?|inr|₹)\\s*([\\d,]+(?:\\.\\d{1,2})?)")
 
@@ -34,6 +34,11 @@ object SmsParser {
 
     private val account = Regex("(?i)\\b(?:a/?c|acct|account|card|ac)\\b(?:\\s*no\\.?)?(?:\\s*ending(?:\\s*with)?)?[\\s:]*[x*#.]*\\s*(\\d{3,6})\\b")
     private val cardHint = Regex("(?i)\\b(credit card|debit card|card)\\b")
+    /** "BOBCARD **3097", "A/c no. XX7698": masked digits with no keyword right before them. */
+    private val maskedDigits = Regex("(?:\\*{2,}|\\b[xX]{2,})(\\d{3,6})\\b")
+    private val creditCardHint = Regex("(?i)(credit card|\\bbobcard\\b|\\bsbi card\\b|\\bonecard\\b|\\bamex\\b|american express)")
+    /** "by NEFT/HDFCH01441853956/RAMESH": transfer narration with a reference and the sender's name. */
+    private val transferPath = Regex("(?i)\\b(?:NEFT|IMPS|RTGS)/([A-Z0-9]{8,22})/([A-Za-z][A-Za-z .&'-]{1,40})")
     private val vpa = Regex("([a-zA-Z0-9][a-zA-Z0-9.\\-_]{1,255}@[a-zA-Z][a-zA-Z0-9]{1,63})")
     private val upiPath = Regex("(?i)UPI/(?:P2[AM]|CR|DR)?/?(\\d{10,16})/([^/\\n]+)")
     private val reference = Regex("(?i)(?:upi\\s*ref(?:erence)?(?:\\s*no)?|ref(?:erence)?\\s*(?:no|number|id)?|refno|rrn|utr(?:\\s*no)?|txn\\s*id|upi)[\\s:.#-]*(?:is[\\s:]*)?(\\d{10,16})")
@@ -58,8 +63,9 @@ object SmsParser {
 
         val upi = upiPath.find(t)
         val vpaMatch = vpa.findAll(t).map { it.groupValues[1] }.firstOrNull { !it.contains("..") && looksLikeVpa(it) }
-        val ref = upi?.groupValues?.get(1) ?: reference.find(t)?.groupValues?.get(1)
-        val last4 = account.find(t)?.groupValues?.get(1)?.takeLast(4)
+        val xfer = transferPath.find(t)
+        val ref = upi?.groupValues?.get(1) ?: reference.find(t)?.groupValues?.get(1) ?: xfer?.groupValues?.get(1)
+        val last4 = (account.find(t) ?: maskedDigits.find(t))?.groupValues?.get(1)?.takeLast(4)
         val bal = balance.find(t)?.let { m -> if (limitPhrase.find(t)?.range?.first == m.range.first) null else Money.parseToPaise(m.groupValues[1]) }
 
         val channel = when {
@@ -74,7 +80,7 @@ object SmsParser {
             else -> Channel.OTHER
         }
 
-        var payee = cleanPayee(upi?.groupValues?.get(2)) ?: findPayee(t, direction) ?: vpaMatch
+        var payee = cleanPayee(upi?.groupValues?.get(2)) ?: cleanPayee(xfer?.groupValues?.get(2)) ?: findPayee(t, direction) ?: vpaMatch
         // "To rent.sharma@oksbi" can be cut at the first dot; the full UPI ID is the better name.
         if (vpaMatch != null && payee != null && vpaMatch.lowercase().startsWith(payee.lowercase())) payee = vpaMatch.lowercase()
         val inst = institution ?: guessInstitution(t)
@@ -99,6 +105,7 @@ object SmsParser {
             balancePaise = bal,
             confidence = confidence.coerceAtMost(1.0),
             foreign = foreignWords.containsMatchIn(t),
+            cardAccount = creditCardHint.containsMatchIn(t) || inst == "BOBCARD" || inst == "SBI Card",
         )
     }
 
@@ -139,6 +146,8 @@ object SmsParser {
     fun cleanPayee(raw: String?): String? {
         if (raw == null) return null
         var p = raw.trim().trim('.', '-', '*', ',', ';', ':').trim()
+        // Card-on-UPI merchants arrive as "upi-t shop" or "UPI/Sharma Tea".
+        p = p.replace(Regex("(?i)^upi[-/ ]+"), "").trim()
         p = p.replace(Regex("(?i)\\s+(on|via|ref|not you.*)$"), "").trim()
         if (p.length < 2) return null
         if (p.all { it.isDigit() || it == ' ' }) return null

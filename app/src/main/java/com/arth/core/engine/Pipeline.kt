@@ -147,7 +147,7 @@ object Pipeline {
             account = Account(
                 id = idGen(),
                 institution = p.institution ?: "Bank",
-                type = if (p.channel == Channel.CARD) AccountType.CREDIT_CARD else AccountType.SAVINGS,
+                type = if (p.channel == Channel.CARD || p.cardAccount) AccountType.CREDIT_CARD else AccountType.SAVINGS,
                 last4 = p.accountLast4,
             )
             accounts = accounts + account

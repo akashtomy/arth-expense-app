@@ -39,6 +39,8 @@ data class ParsedTxn(
     val balancePaise: Long?,
     val confidence: Double,
     val foreign: Boolean = false,
+    /** The account is a credit card (named as one, or the issuer only issues cards), even when paid by UPI. */
+    val cardAccount: Boolean = false,
 )
 
 data class Account(
