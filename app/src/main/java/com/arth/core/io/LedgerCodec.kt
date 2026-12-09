@@ -37,7 +37,7 @@ object LedgerCodec {
                     "ch" to it.channel.name, "at" to it.occurredAt, "payee" to it.payee, "vpa" to it.vpa, "ref" to it.reference,
                     "cat" to it.categoryId, "st" to it.status.name, "src" to it.sources.map { s -> s.name },
                     "conf" to it.confidence, "note" to it.note, "tax" to it.taxTag.name, "raw" to it.rawText,
-                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys)
+                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId)
             },
             "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
             "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise) },
@@ -48,7 +48,8 @@ object LedgerCodec {
             },
             "settings" to s.settings.let {
                 mapOf("onboarded" to it.onboarded, "adult" to it.adultConfirmed, "salary" to it.salaryPaise, "payday" to it.payday.toLong(),
-                    "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots)
+                    "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
+                    "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt)
             },
             "tax" to s.taxProfile.let {
                 mapOf("year" to it.taxYear, "age" to it.ageBand.name, "gross" to it.grossSalaryPaise, "basic" to it.basicSalaryPaise,
@@ -84,6 +85,7 @@ object LedgerCodec {
                     taxTag = enumOr(it["tax"], TaxTag.NONE), rawText = it["raw"] as String?, rawExpiresAt = it.ln("rawExp"),
                     foreign = it.b("fx"),
                     msgKeys = ((it["keys"] as? List<Any?>) ?: emptyList()).map { k -> k.toString() },
+                    linkedTxnId = it["link"] as String?,
                 )
             },
             budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
@@ -100,6 +102,9 @@ object LedgerCodec {
                 rawRetentionDays = (settings.ln("rawDays") ?: d.rawRetentionDays.toLong()).toInt(),
                 notificationsEnabled = settings.b("notif"), smsEnabled = settings.b("sms"),
                 blockScreenshots = (settings["noShots"] as? Boolean) ?: true,
+                dailySummary = (settings["daily"] as? Boolean) ?: true,
+                summaryHour = (settings.ln("hour") ?: 21L).toInt(),
+                lastScanAt = settings.l("lastScan"), lastSummaryAt = settings.l("lastSummary"),
             ),
             taxProfile = TaxProfile(
                 taxYear = (tax["year"] as? String) ?: t.taxYear, ageBand = enumOr(tax["age"], t.ageBand),

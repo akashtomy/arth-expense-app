@@ -8,12 +8,14 @@ import com.arth.core.Money
 import com.arth.core.TaxTag
 
 object Categorizer {
+    val GENERIC_PAYEES = setOf("payment", "money received", "atm withdrawal", "cash")
     data class Result(val categoryId: String, val sure: Boolean, val why: String, val taxTag: TaxTag = TaxTag.NONE)
 
     private val salaryWords = Regex("(?i)(salary|\\bsal\\b|payroll|wages)")
     private val companyWords = Regex("(?i)(pvt|ltd|limited|llp|technologies|solutions|services|consulting|infotech|systems)")
     private val refundWords = Regex("(?i)(refund|reversal|reversed|cashback)")
-    private val cardBill = Regex("(?i)(credit card (bill|payment)|cc payment|card payment|bbps.*card)")
+    private val cardBill = Regex("(?i)(credit card (bill|payment)|cc (bill|payment)|card (bill|payment)|bbps.*card|cred club|cred\\.club|@cred|creditcard|towards (your )?card)")
+    private val cardPaymentReceived = Regex("(?i)(payment .{0,40}received .{0,40}(credit )?card|received towards your .{0,30}card|credited to your .{0,20}card|thank you for (the )?payment .{0,60}card|payment received on your card)")
     private val healthInsurance = Regex("(?i)(health|star health|niva bupa|care health|hdfc ergo|mediclaim)")
 
     /**
@@ -30,16 +32,19 @@ object Categorizer {
         rawText: String,
         amountPaise: Long,
     ): Result {
-        state.rules.firstOrNull { it.counterpartyKey == counterpartyKey }?.let {
+        // Placeholder names ("Payment", "Money received") say nothing about who was paid: never learn from them.
+        val generic = vpa == null && payee.lowercase() in GENERIC_PAYEES
+        if (!generic) state.rules.firstOrNull { it.counterpartyKey == counterpartyKey }?.let {
             return Result(it.categoryId, true, "Your rule for this payee", tagFor(it.categoryId, payee))
         }
-        state.txns.lastOrNull { it.counterpartyKey == counterpartyKey && it.status == com.arth.core.TxnStatus.CONFIRMED && it.direction == direction }?.let {
+        if (!generic) state.txns.lastOrNull { it.counterpartyKey == counterpartyKey && it.status == com.arth.core.TxnStatus.CONFIRMED && it.direction == direction }?.let {
             return Result(it.categoryId, true, "Same as your last payment to ${it.payee}", it.taxTag)
         }
 
         val haystack = listOfNotNull(payee, vpa?.substringBefore('@'), rawText).joinToString(" ")
         if (direction == Direction.CREDIT) {
             return when {
+                cardPaymentReceived.containsMatchIn(rawText) -> Result("card_payment", true, "Card bill payment received")
                 refundWords.containsMatchIn(haystack) -> Result("refund", true, "Refund or reversal")
                 salaryWords.containsMatchIn(haystack) -> Result("salary", true, "Narration says salary")
                 companyWords.containsMatchIn(payee) && amountPaise >= Money.rupees(10_000) &&

@@ -32,6 +32,8 @@ object Pipeline {
         data class Merged(val txn: Txn) : Outcome()
         data class AlertOnly(val alert: Alert) : Outcome()
         data class Ignored(val reason: String) : Outcome()
+        /** A bank message that only reported a balance. */
+        data class BalanceUpdated(val accountLast4: String, val balancePaise: Long) : Outcome()
     }
 
     data class Result(val state: LedgerState, val outcome: Outcome)
@@ -54,7 +56,10 @@ object Pipeline {
         if (treatAsSms) {
             when (SenderGate.verdict(sender, text)) {
                 SenderGate.Verdict.DROP -> return Result(state, Outcome.Ignored("otp, failed, future or statement"))
-                SenderGate.Verdict.CHECK_FOR_SCAM -> return checkMessage(state, sender, text, e.receivedAt, idGen)
+                SenderGate.Verdict.CHECK_FOR_SCAM -> {
+                    balanceUpdate(state, sender, text, e.receivedAt, idGen)?.let { return it }
+                    return checkMessage(state, sender, text, e.receivedAt, idGen)
+                }
                 SenderGate.Verdict.TRANSACTION -> {
                     parsed = SmsParser.parse(text, SenderGate.inspect(sender).institution)
                 }
@@ -65,6 +70,20 @@ object Pipeline {
         }
         if (parsed == null) return Result(state, Outcome.Ignored("no payment found"))
         return commit(state, parsed, e, idGen)
+    }
+
+    /** "Avl Bal for A/c XX3310 is Rs 52,310" from a bank: keep the balance, nothing else. */
+    private fun balanceUpdate(state: LedgerState, sender: String, text: String, at: Long, idGen: () -> String): Result? {
+        val info = SenderGate.inspect(sender)
+        if (!info.isKnownBank) return null
+        val (last4, bal) = SmsParser.balanceOnly(text) ?: return null
+        val existing = state.accounts.firstOrNull { it.last4 == last4 && it.institution == info.institution }
+            ?: state.accounts.firstOrNull { it.last4 == last4 }
+        if (existing != null && (existing.lastBalanceAt ?: 0) > at) return Result(state, Outcome.Ignored("older balance"))
+        val acc = (existing ?: Account(idGen(), info.institution ?: "Bank", AccountType.SAVINGS, last4))
+            .copy(lastBalancePaise = bal, lastBalanceAt = at)
+        val accounts = if (existing == null) state.accounts + acc else state.accounts.map { if (it.id == acc.id) acc else it }
+        return Result(state.copy(accounts = accounts), Outcome.BalanceUpdated(last4, bal))
     }
 
     private fun checkMessage(state: LedgerState, sender: String, text: String, at: Long, idGen: () -> String): Result {
@@ -116,7 +135,7 @@ object Pipeline {
             )
             accounts = accounts + account
         }
-        if (account != null && p.balancePaise != null) {
+        if (account != null && p.balancePaise != null && (account.lastBalanceAt ?: 0) <= e.receivedAt) {
             val updated = account.copy(lastBalancePaise = p.balancePaise, lastBalanceAt = e.receivedAt)
             accounts = accounts.map { if (it.id == updated.id) updated else it }
             account = updated
@@ -125,7 +144,11 @@ object Pipeline {
         // 3. Categorise.
         val payee = p.payee ?: p.vpa ?: if (p.direction == com.arth.core.Direction.CREDIT) "Money received" else "Payment"
         val key = (p.vpa ?: payee).lowercase().trim()
-        val cat = Categorizer.categorize(state, p.direction, p.channel, payee, p.vpa, key, e.text, p.amountPaise)
+        var cat = Categorizer.categorize(state, p.direction, p.channel, payee, p.vpa, key, e.text, p.amountPaise)
+        // Money arriving on a credit card is a bill payment (or a refund), never income.
+        if (p.direction == com.arth.core.Direction.CREDIT && account?.type == AccountType.CREDIT_CARD && cat.categoryId != "refund") {
+            cat = Categorizer.Result("card_payment", true, "Payment received on your card")
+        }
         val sure = cat.sure && p.confidence >= AUTO_CONFIRM_CONFIDENCE
         val retentionMs = state.settings.rawRetentionDays * Time.DAY
 
@@ -169,8 +192,9 @@ object Pipeline {
                 "${Money.format(txn.amountPaise)} on ${Time.day(d.occurredAt)} and again on ${Time.day(txn.occurredAt)}",
                 listOf("Same payee and amount within 24 hours by card."), txn.id, e.receivedAt)
         })
-        val next = state.copy(accounts = accounts, txns = state.txns + txn, alerts = alerts)
-        return Result(next, Outcome.Added(txn, alert))
+        // Pair the two legs of a transfer between own accounts (e.g. card bill paid from savings).
+        val next = TransferMatcher.linkFor(state.copy(accounts = accounts, txns = state.txns + txn, alerts = alerts), txn.id)
+        return Result(next, Outcome.Added(next.txn(txn.id) ?: txn, alert))
     }
 
     private fun accountFor(state: LedgerState, p: ParsedTxn): Account? {

@@ -18,8 +18,19 @@ object SmsParser {
     private val balance = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|bal(?:ance)?\\s*(?:is|:))\\s*(?::|is)?\\s*$CUR?\\s*$AMT")
     private val limitPhrase = Regex("(?i)(?:avl\\.?\\s*(?:lmt|limit)|available\\s+(?:credit\\s+)?limit)\\s*:?\\s*$CUR?\\s*$AMT")
 
-    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred to)")
+    private val debitWords = Regex("(?i)\\b(debited|spent|paid|sent|withdrawn|purchase|dr\\b|deducted|transferred (?:to|from))")
     private val creditWords = Regex("(?i)\\b(credited|received|deposited|refund(?:ed)?|reversed|cr\\b)")
+    private val balanceOnlyLine = Regex("(?i)(?:avl\\.?\\s*bal(?:ance)?|available\\s+balance|a/c\\s+bal(?:ance)?|balance)\\s*(?:for|in|of)?.{0,40}?(?:is|:|of)?\\s*(?:rs\\.?|inr|₹)\\s*([\\d,]+(?:\\.\\d{1,2})?)")
+
+    /** "Avl Bal for A/c XX3310 is Rs 52,310.20": a balance with no payment. Returns (last 4, balance). */
+    fun balanceOnly(text: String): Pair<String, Long>? {
+        val t = text.replace('\n', ' ')
+        if (debitWords.containsMatchIn(t) || creditWords.containsMatchIn(t)) return null
+        val m = balanceOnlyLine.find(t) ?: return null
+        val acc = account.find(t)?.groupValues?.get(1)?.takeLast(4) ?: return null
+        val bal = Money.parseToPaise(m.groupValues[1]) ?: return null
+        return acc to bal
+    }
 
     private val account = Regex("(?i)\\b(?:a/?c|acct|account|card|ac)\\b(?:\\s*no\\.?)?(?:\\s*ending(?:\\s*with)?)?[\\s:]*[x*#.]*\\s*(\\d{3,6})\\b")
     private val cardHint = Regex("(?i)\\b(credit card|debit card|card)\\b")
@@ -131,6 +142,7 @@ object SmsParser {
         p = p.replace(Regex("(?i)\\s+(on|via|ref|not you.*)$"), "").trim()
         if (p.length < 2) return null
         if (p.all { it.isDigit() || it == ' ' }) return null
+        if (Regex("(?i)^(rs\\.?|inr|₹)\\s*[\\d,]").containsMatchIn(p)) return null
         if (selfWords.containsMatchIn(p) && !p.contains("@")) return null
         if (p.contains("@")) return p.lowercase()
         return titleCase(p)

@@ -72,6 +72,8 @@ data class Txn(
     val foreign: Boolean = false,
     /** Fingerprints of the messages already read for this payment, so a re-scan never adds it twice. */
     val msgKeys: List<String> = emptyList(),
+    /** The other leg when this is a transfer between the person's own accounts (e.g. a card bill paid from savings). */
+    val linkedTxnId: String? = null,
 ) {
     /** Stable key for a counterparty: the UPI ID when known, else the cleaned payee name. */
     val counterpartyKey: String get() = (vpa ?: payee).lowercase().trim()
@@ -106,6 +108,11 @@ data class Settings(
     val notificationsEnabled: Boolean = false,
     val smsEnabled: Boolean = false,
     val blockScreenshots: Boolean = true,
+    /** Daily scan of new bank SMS plus a summary notification. */
+    val dailySummary: Boolean = true,
+    val summaryHour: Int = 21,
+    val lastScanAt: Long = 0,
+    val lastSummaryAt: Long = 0,
 )
 
 data class TaxProfile(

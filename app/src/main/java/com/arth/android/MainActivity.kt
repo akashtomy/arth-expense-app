@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         if (intent == null) return
         intent.getStringExtra(EXTRA_ALERT_ID)?.let { pendingAlertId.value = it }
+        if (intent.getStringExtra(EXTRA_OPEN) == "review") sharedText.value = OPEN_REVIEW
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let { sharedText.value = it }
         }
@@ -60,5 +61,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_ALERT_ID = "alert_id"
+        const val EXTRA_OPEN = "open"
+        /** Marker passed through [sharedText] to open the review queue instead of the message tester. */
+        const val OPEN_REVIEW = "\u0000open-review"
     }
 }

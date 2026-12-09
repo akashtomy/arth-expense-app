@@ -292,3 +292,105 @@ class MonthReportTest {
         assertTrue(r.observations.isEmpty())
     }
 }
+
+class TransferTest {
+    private val billDebit = sms("JD-SBIUPI-S", "Dear UPI user A/C X3310 debited by 10000.0 on date 12Nov26 trf to CRED CLUB Refno 433812349999. If not u? call 1800111109. -SBI", at(12, 20))
+    private val billCredit = sms("AD-ICICIT-S", "Payment of INR 10,000.00 has been received towards your ICICI Bank Credit Card XX9087 on 13-Nov-26. Thank you.", at(13, 9))
+    private val cardSpend = sms("AD-ICICIT-S", "INR 649.00 spent on ICICI Bank Card XX9087 on 10-Nov-26 at NETFLIX. Avl Lmt: INR 1,20,000.00.", at(10, 7))
+
+    @Test fun cardBillPaidFromSavingsIsOneTransferNotSpendOrIncome() {
+        var s = LedgerState()
+        listOf(cardSpend, billDebit, billCredit).forEach { s = Pipeline.ingest(s, it).state }
+        val debit = s.txns.first { it.direction == Direction.DEBIT && it.amountPaise == 10_000_00L }
+        val credit = s.txns.first { it.direction == Direction.CREDIT }
+        assertEquals("card_payment", debit.categoryId)
+        assertEquals("card_payment", credit.categoryId)
+        assertEquals(credit.id, debit.linkedTxnId)
+        assertEquals(debit.id, credit.linkedTxnId)
+        val nov = BudgetEngine.summary(s, java.time.YearMonth.of(2026, 11))
+        assertEquals(649_00L, nov.spendPaise)   // only the Netflix purchase
+        assertEquals(0L, nov.incomePaise)       // the card credit is not income
+        assertEquals(10_000_00L, com.arth.core.engine.TransferMatcher.monthTotal(s, java.time.YearMonth.of(2026, 11)))
+    }
+
+    @Test fun creditArrivingFirstStillLinks() {
+        var s = Pipeline.ingest(LedgerState(), cardSpend).state
+        s = Pipeline.ingest(s, billCredit).state
+        s = Pipeline.ingest(s, billDebit).state
+        assertTrue(s.txns.filter { it.amountPaise == 10_000_00L }.all { it.linkedTxnId != null })
+    }
+
+    @Test fun ownAccountImpsTransferWithSameReference() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Rs.30000.00 transferred from A/c XX4521 to A/c XX3310 on 02-11-26. IMPS Ref No 433811112222. Avl Bal Rs.50,000.00", at(2, 10))).state
+        s = Pipeline.ingest(s, sms("JD-SBIINB-S", "Your A/c X3310 is credited by Rs.30,000.00 on 02Nov26 by IMPS transfer (Ref no 433811112222). -SBI", at(2, 10, 1))).state
+        assertEquals(2, s.txns.size)
+        assertTrue(s.txns.all { it.categoryId == "savings_transfer" && it.linkedTxnId != null })
+        assertEquals(0L, BudgetEngine.summary(s, java.time.YearMonth.of(2026, 11)).incomePaise)
+    }
+
+    @Test fun friendPayingBackLaterIsNotATransfer() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.2,000.00 From HDFC Bank A/C *4521 To anil.kumar@ybl On 10/11/26 Ref 433812300001", at(10, 13))).state
+        s = Pipeline.ingest(s, sms("JD-SBIINB-S", "Your A/c X3310 is credited by Rs.2,000.00 on 11Nov26 by UPI from ANIL KUMAR (Ref no 433812300002). -SBI", at(11, 18))).state
+        assertTrue(s.txns.all { it.linkedTxnId == null })
+    }
+
+    @Test fun unlinkSendsBothLegsToReview() {
+        var s = LedgerState()
+        listOf(cardSpend, billDebit, billCredit).forEach { s = Pipeline.ingest(s, it).state }
+        val d = s.txns.first { it.direction == Direction.DEBIT && it.amountPaise == 10_000_00L }
+        s = com.arth.core.engine.TransferMatcher.unlink(s, d.id)
+        assertTrue(s.txns.filter { it.amountPaise == 10_000_00L }.all { it.linkedTxnId == null && it.status == TxnStatus.NEEDS_REVIEW })
+    }
+
+    @Test fun balanceOnlyMessageUpdatesAccount() {
+        var s = Pipeline.ingest(LedgerState(), sms("VM-HDFCBK-S", "Sent Rs.500.00 From HDFC Bank A/C *4521 To SWIGGY On 01/11/26 Ref 433812345601", at(1, 9))).state
+        val r = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Avl Bal for A/c XX4521 is Rs.52,310.20 as on 05-11-26.", at(5, 8)))
+        assertTrue(r.outcome is Pipeline.Outcome.BalanceUpdated)
+        s = r.state
+        assertEquals(52_310_20L, s.accounts.single().lastBalancePaise)
+        s = Pipeline.ingest(s, sms("VM-HDFCBK-S", "Sent Rs.310.20 From HDFC Bank A/C *4521 To UBER On 06/11/26 Ref 433812345602", at(6, 9))).state
+        val b = com.arth.core.engine.Overview.balances(s, at(7, 9)).single()
+        assertEquals(52_000_00L, b.estimatedPaise)
+        assertEquals(1, b.movesSince)
+    }
+}
+
+class OverviewTest {
+    @Test fun overviewForCurrentSampleMonth() {
+        val s = SampleData.build(NOW)
+        val o = com.arth.core.engine.Overview.build(s, Time.month(NOW), NOW)
+        assertTrue(o.isCurrentMonth)
+        assertEquals(29, o.cumulative.size)
+        assertEquals(o.spendPaise, o.cumulative.last())
+        assertEquals(31, o.prevCumulative.size)   // October
+        assertNotNull(o.paceDeltaPaise)
+        assertEquals(3, o.top.size)
+        assertTrue(o.top.zipWithNext().all { (a, b) -> a.paise >= b.paise })
+        assertTrue(o.shares.sumOf { it.pct } in 98..102)
+        assertTrue(o.trend.size in 2..6)
+        assertTrue(o.balances.isNotEmpty())
+        assertTrue(o.transfersPaise >= Money.rupees(45_000))
+        // Card bill payments never count as income.
+        assertEquals(Money.rupees(1_12_000), o.incomePaise)
+    }
+
+    @Test fun dailyDigestSummarisesCapturedPayments() {
+        val s = SampleData.build(NOW)
+        val d = com.arth.core.engine.DailyDigest.build(s, NOW - Time.DAY, NOW)
+        assertTrue(d.count >= 0)
+        assertTrue(d.title.isNotEmpty())
+        val empty = com.arth.core.engine.DailyDigest.build(LedgerState(), NOW - Time.DAY, NOW)
+        assertEquals("No new payments today", empty.title)
+    }
+}
+
+class GenericPayeeTest {
+    @Test fun unnamedCreditsDoNotInheritCardPaymentCategory() {
+        val s = SampleData.build(NOW)
+        val cardLegs = s.txns.filter { it.categoryId == "card_payment" }
+        val transferLegs = s.txns.filter { it.categoryId == "savings_transfer" }
+        assertTrue(cardLegs.isNotEmpty() && cardLegs.size % 2 == 0)
+        assertEquals(cardLegs.size, transferLegs.size)   // one card bill and one own transfer per month in the sample
+        assertTrue((cardLegs + transferLegs).all { it.linkedTxnId != null })
+    }
+}

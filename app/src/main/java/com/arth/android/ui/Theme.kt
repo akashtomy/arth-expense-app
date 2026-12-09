@@ -180,9 +180,10 @@ fun TxnRow(t: Txn, onClick: () -> Unit) {
                 style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val credit = t.direction == Direction.CREDIT
+        val transfer = Categories.get(t.categoryId).group == com.arth.core.CategoryGroup.TRANSFER
         Text(
             if (credit) Money.format(t.amountPaise, sign = true) else Money.format(-t.amountPaise),
-            style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (credit) C.green else C.ink),
+            style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (transfer) C.muted else if (credit) C.green else C.ink),
         )
     }
 }

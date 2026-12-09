@@ -83,6 +83,22 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
                 t.reference?.let { Text("Ref $it", style = Small) }
             }
         }
+        t.linkedTxnId?.let { otherId ->
+            val other = state.txn(otherId)
+            val from = state.account((if (t.direction == Direction.DEBIT) t else other)?.accountId)
+            val to = state.account((if (t.direction == Direction.CREDIT) t else other)?.accountId)
+            Panel(color = C.greenTint, borderColor = C.greenTint) {
+                Text(if (t.categoryId == "card_payment") "Card bill payment" else "Transfer between your accounts", style = Label)
+                Text(
+                    "${from?.let { "${it.institution} ••${it.last4}" } ?: "Your account"} → ${to?.let { "${it.institution} ••${it.last4}" } ?: "your account"}. " +
+                        "Both legs are linked, so this is not counted as spending or income.",
+                    style = Body.copy(fontSize = 13.sp),
+                )
+                TextButton(onClick = { repo.update { com.arth.core.engine.TransferMatcher.unlink(it, t.id) } }) {
+                    Text("Not a transfer", color = C.red)
+                }
+            }
+        }
         Text(if (t.direction == Direction.CREDIT) "What was this money?" else "What was this for?", style = Label)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             (if (t.direction == Direction.CREDIT) Categories.creditChoices else Categories.debitChoices).forEach { c ->
@@ -136,7 +152,11 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
                 nav.go(Screen.AlertDetail(id))
             }
             PrimaryButton("Confirm", modifier = Modifier.weight(1f)) {
-                repo.update { LedgerOps.confirm(it, t.id, category, always, tag) }
+                repo.update { s0 ->
+                    // Choosing a non-transfer category on a linked leg separates the pair first.
+                    val s = if (t.linkedTxnId != null && category !in setOf("card_payment", "savings_transfer")) com.arth.core.engine.TransferMatcher.unlink(s0, t.id) else s0
+                    LedgerOps.confirm(s, t.id, category, always, tag)
+                }
                 val next = queue.firstOrNull { it.id != t.id && !(always && it.counterpartyKey == t.counterpartyKey) }
                 if (txnId == null && next != null) currentId = next.id else nav.back()
             }

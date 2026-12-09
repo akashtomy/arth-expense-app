@@ -38,6 +38,8 @@ object SampleData {
         var refCounter = 433812000000L + rnd.nextInt(100000)
         fun ref() = (++refCounter).toString()
         var balance = Money.rupees(45_000)
+        var sbiBalance = Money.rupees(40_000)
+        var cardDue = 0L
 
         fun hdfcUpi(d: LocalDate, h: Int, m: Int, paise: Long, to: String) {
             balance -= paise
@@ -46,11 +48,13 @@ object SampleData {
                 Time.at(d, h, m))
         }
         fun iciciCard(d: LocalDate, h: Int, m: Int, paise: Long, at: String) {
+            cardDue += paise
             events += RawEvent(Source.SAMPLE, "AD-ICICIT-S",
                 "INR ${amt(paise)} spent on ICICI Bank Card XX9087 on ${d.format(ddMonYY)} at $at. Avl Lmt: INR 1,20,000.00. To dispute, call 18002662.",
                 Time.at(d, h, m))
         }
         fun sbiUpi(d: LocalDate, h: Int, m: Int, paise: Long, to: String) {
+            sbiBalance -= paise
             events += RawEvent(Source.SAMPLE, "JD-SBIUPI-S",
                 "Dear UPI user A/C X3310 debited by ${amt(paise).replace(",", "")} on date ${d.format(ddMonYY)} trf to $to Refno ${ref()}. If not u? call 1800111109. -SBI",
                 Time.at(d, h, m))
@@ -70,6 +74,31 @@ object SampleData {
                 events += RawEvent(Source.SAMPLE, "VM-HDFCBK-S",
                     "Rs.1,12,000.00 credited to HDFC Bank A/c XX4521 on ${d.format(ddMMyy)} by NEFT from ACME TECH PVT LTD SALARY. Avl Bal Rs.${amt(balance)}",
                     Time.at(d, 10, 5))
+            }
+            if (dom == 2) {
+                // Own-account transfer: one IMPS reference on both legs.
+                val r = ref()
+                balance -= Money.rupees(45_000)
+                sbiBalance += Money.rupees(45_000)
+                events += RawEvent(Source.SAMPLE, "VM-HDFCBK-S",
+                    "Rs.45000.00 transferred from A/c XX4521 to A/c XX3310 on ${d.format(ddMMyy)}. IMPS Ref No $r. Avl Bal Rs.${amt(balance)}",
+                    Time.at(d, 10, 0))
+                events += RawEvent(Source.SAMPLE, "JD-SBIINB-S",
+                    "Your A/c X3310 is credited by Rs.45,000.00 on ${d.format(ddMonYY)} by IMPS transfer (Ref no $r). -SBI",
+                    Time.at(d, 10, 1))
+            }
+            if (dom == 12 && cardDue > 0) {
+                // Card bill paid from savings via CRED, then the card confirms it next morning.
+                val due = cardDue
+                sbiUpi(d, 20, 15, due, "CRED CLUB")
+                events += RawEvent(Source.SAMPLE, "AD-ICICIT-S",
+                    "Payment of INR ${amt(due)} has been received towards your ICICI Bank Credit Card XX9087 on ${d.plusDays(1).format(ddMonYY)}. Thank you.",
+                    Time.at(d.plusDays(1), 9, 0))
+                cardDue = 0
+            }
+            if (d.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
+                events += RawEvent(Source.SAMPLE, "JD-SBIINB-S",
+                    "Avl Bal for A/c XX3310 is Rs.${amt(sbiBalance)} as on ${d.format(ddMonYY)}. -SBI", Time.at(d, 8, 0))
             }
             if (dom == 3) sbiUpi(d, 9, 30, Money.rupees(10_000), "GROWW ELSS SIP")
             if (dom == 5) sbiUpi(d, 8, 15, Money.rupees(25_000), "rent.sharma@oksbi")

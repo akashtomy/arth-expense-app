@@ -41,8 +41,10 @@ object LedgerOps {
     fun setTaxTag(state: LedgerState, txnId: String, tag: TaxTag): LedgerState =
         state.copy(txns = state.txns.map { if (it.id == txnId) it.copy(taxTag = tag) else it })
 
-    fun delete(state: LedgerState, txnId: String): LedgerState =
-        state.copy(txns = state.txns.filterNot { it.id == txnId }, alerts = state.alerts.filterNot { it.txnId == txnId })
+    fun delete(state: LedgerState, txnId: String): LedgerState {
+        val s = TransferMatcher.unlink(state, txnId)
+        return s.copy(txns = s.txns.filterNot { it.id == txnId }, alerts = s.alerts.filterNot { it.txnId == txnId })
+    }
 
     fun setAlertStatus(state: LedgerState, alertId: String, status: AlertStatus): LedgerState {
         val alert = state.alerts.firstOrNull { it.id == alertId } ?: return state

@@ -59,6 +59,8 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
     var confirmDelete by remember { mutableStateOf(false) }
     var showStatement by remember { mutableStateOf(false) }
     var retentionMenu by remember { mutableStateOf(false) }
+    var hourMenu by remember { mutableStateOf(false) }
+    val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) message = runCatching {
@@ -129,6 +131,43 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
                 }
                 Switch(state.settings.blockScreenshots, { on -> repo.update { it.copy(settings = it.settings.copy(blockScreenshots = on)) } },
                     colors = SwitchDefaults.colors(checkedTrackColor = C.green))
+            }
+        }
+        SectionTitle("Daily summary")
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Scan and notify every evening", style = Body)
+                    Text(if (BuildConfig.CAPTURE_ENABLED) "Reads new bank SMS, then tells you what was captured" else "Tells you what was added that day", style = Small)
+                }
+                Switch(state.settings.dailySummary, { on ->
+                    repo.update { it.copy(settings = it.settings.copy(dailySummary = on)) }
+                    if (on) com.arth.android.capture.DailyScheduler.schedule(context, state.settings.summaryHour, replace = true)
+                    else com.arth.android.capture.DailyScheduler.cancel(context)
+                    if (on && android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }, colors = SwitchDefaults.colors(checkedTrackColor = C.green))
+            }
+            if (state.settings.dailySummary) {
+                HorizontalDivider(color = C.divider)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Time", style = Body, modifier = Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { hourMenu = true }) { Text(hourLabel(state.settings.summaryHour) + " ▾", color = C.ink) }
+                        DropdownMenu(expanded = hourMenu, onDismissRequest = { hourMenu = false }) {
+                            listOf(19, 20, 21, 22, 23).forEach { h ->
+                                DropdownMenuItem(text = { Text(hourLabel(h)) }, onClick = {
+                                    hourMenu = false
+                                    repo.update { it.copy(settings = it.settings.copy(summaryHour = h)) }
+                                    com.arth.android.capture.DailyScheduler.schedule(context, h, replace = true)
+                                })
+                            }
+                        }
+                    }
+                }
+                TextButton(onClick = {
+                    com.arth.android.capture.DailyScheduler.runNow(context)
+                    message = "Scanning now; the summary arrives as a notification in a moment."
+                }) { Text("Scan now and send summary", color = C.green, fontWeight = FontWeight.SemiBold) }
             }
         }
         SectionTitle("Tools")
@@ -232,4 +271,7 @@ private fun describe(o: Pipeline.Outcome): String = when (o) {
     is Pipeline.Outcome.Merged -> "Already in your payments (same payment from another source)."
     is Pipeline.Outcome.AlertOnly -> "Not a payment, but it looks risky:\n" + o.alert.reasons.joinToString("\n") { "• $it" }
     is Pipeline.Outcome.Ignored -> "Not saved: ${o.reason}."
+    is Pipeline.Outcome.BalanceUpdated -> "Balance message: account ••${o.accountLast4} now shows ${Money.format(o.balancePaise)}."
 }
+
+private fun hourLabel(h: Int): String = if (h > 12) "${h - 12}:00 pm" else if (h == 12) "12:00 pm" else "$h:00 am"

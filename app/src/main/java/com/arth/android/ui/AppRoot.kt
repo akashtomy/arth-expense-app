@@ -80,7 +80,8 @@ fun AppRoot(repo: Repository, resumeTick: Int, pendingAlertId: MutableState<Stri
     }
     LaunchedEffect(sharedText.value) {
         sharedText.value?.let { text ->
-            nav.go(Screen.TestMessage(text))
+            if (text == com.arth.android.MainActivity.OPEN_REVIEW) { if (state.settings.onboarded) nav.go(Screen.Review(null)) }
+            else nav.go(Screen.TestMessage(text))
             sharedText.value = null
         }
     }

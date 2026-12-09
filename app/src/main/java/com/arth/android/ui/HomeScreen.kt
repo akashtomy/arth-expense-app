@@ -5,19 +5,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,38 +36,57 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arth.android.data.Repository
 import com.arth.core.AlertStatus
+import com.arth.core.Categories
 import com.arth.core.LedgerState
 import com.arth.core.Money
 import com.arth.core.Severity
 import com.arth.core.TxnStatus
 import com.arth.core.engine.BudgetEngine
+import com.arth.core.engine.Overview
 import com.arth.core.engine.Time
 
 @Composable
 fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val now = System.currentTimeMillis()
-    val month = Time.month(now)
-    val summary = BudgetEngine.summary(state, month)
+    val current = Time.month(now)
+    var month by remember { mutableStateOf(current) }
+    val o = Overview.build(state, month, now)
     val safe = BudgetEngine.safeToSpend(state, now)
     val openAlerts = state.alerts.filter { it.status == AlertStatus.OPEN && it.severity != Severity.LOW }.sortedByDescending { it.createdAt }
+    val flaggedThisMonth = BudgetEngine.monthTxns(state, month)
+        .filter { t -> state.alerts.any { it.txnId == t.id && it.status == AlertStatus.OPEN && it.severity == Severity.HIGH } }
+        .sumOf { it.amountPaise }
     val review = state.txns.count { it.status == TxnStatus.NEEDS_REVIEW }
-    val recent = state.txns.sortedByDescending { it.occurredAt }.take(12)
+    val recent = BudgetEngine.monthTxns(state, month).sortedByDescending { it.occurredAt }.take(6)
+    val monthName = month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
     var showAdd by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Month switcher.
             item {
-                Header("Your month", subtitle = Time.monthLabel(month)) { Pill("On this phone") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = C.ink) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(Time.monthLabel(month), style = Title.copy(fontSize = 20.sp))
+                        Text(if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month", style = Small)
+                    }
+                    IconButton(onClick = { if (month.isBefore(current)) month = month.plusMonths(1) }, enabled = month.isBefore(current)) {
+                        Icon(Icons.Filled.KeyboardArrowRight, "Next month", tint = if (month.isBefore(current)) C.ink else C.border)
+                    }
+                }
             }
-            items(openAlerts.take(2), key = { it.id }) { a ->
+
+            if (o.isCurrentMonth) items(openAlerts.take(2), key = { it.id }) { a ->
                 val high = a.severity == Severity.HIGH
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (high) C.redTint else C.amberTint)
@@ -69,73 +94,185 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(Icons.Filled.Warning, contentDescription = null, tint = if (high) C.red else C.amberInk)
-                    Text(
-                        (if (high) "High risk: " else "Check: ") + a.title + " " + (a.reasons.firstOrNull() ?: ""),
-                        style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 3,
-                    )
+                    Text((if (high) "High risk: " else "Check: ") + a.title + " " + (a.reasons.firstOrNull() ?: ""),
+                        style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 3)
                 }
             }
+
+            // Hero: spend and pace.
             item {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.green).clickable { nav.replaceAll(Screen.Budget) }.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.green).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("SAFE TO SPEND TODAY", color = Color(0xFFCDE7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (safe.flexiblePlannedPaise > 0) Money.format(safe.todayPaise) else "Set a budget", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
-                    if (safe.flexiblePlannedPaise > 0) {
-                        Bar((safe.flexibleSpentPaise.toFloat() / safe.flexiblePlannedPaise), color = Color.White, track = Color(0xFF2E8564), height = 8)
-                        Text("${Money.format(safe.flexibleSpentPaise)} of ${Money.format(safe.flexiblePlannedPaise)} flexible budget used · ${safe.daysLeft} days left",
+                    Text("SPENT IN ${monthName.uppercase()}", color = Color(0xFFCDE7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(Money.format(o.spendPaise), color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.SemiBold)
+                    o.paceDeltaPaise?.let { d ->
+                        val prevLabel = if (o.isCurrentMonth) "by ${o.dayOfMonth} ${shortMonth(month.minusMonths(1))}" else "in ${shortMonth(month.minusMonths(1))}"
+                        val more = d > 0
+                        Text(
+                            (if (more) "▲ ${Money.format(d)} more" else "▼ ${Money.format(-d)} less") + " than $prevLabel",
+                            color = if (more) Color(0xFFFFE2B8) else Color(0xFFCDF3DF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (flaggedThisMonth > 0) Text("Includes ${Money.format(flaggedThisMonth)} flagged as suspicious", color = Color(0xFFFFD2CC), fontSize = 12.sp)
+                    if (o.isCurrentMonth && safe.flexiblePlannedPaise > 0) {
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Safe to spend today", color = Color(0xFFE3F1EA), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(Money.format(safe.todayPaise), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Bar((safe.flexibleSpentPaise.toFloat() / safe.flexiblePlannedPaise), color = Color.White, track = Color(0xFF2E8564), height = 6)
+                        Text("${Money.format(safe.flexibleSpentPaise)} of ${Money.format(safe.flexiblePlannedPaise)} flexible budget · ${safe.daysLeft} days left",
                             color = Color(0xFFE3F1EA), fontSize = 12.sp)
-                    } else {
-                        Text("Tap to plan your month", color = Color(0xFFE3F1EA), fontSize = 12.sp)
                     }
                 }
             }
+
+            // Income, saved, left over.
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat("In", Money.format(summary.incomePaise), C.ink, Modifier.weight(1f))
-                    Stat("Out", Money.format(summary.spendPaise), C.ink, Modifier.weight(1f))
-                    Stat("Saved", Money.format(summary.savedPaise), C.green, Modifier.weight(1f))
+                    Stat("Income", Money.format(o.incomePaise), C.ink, Modifier.weight(1f))
+                    Stat("Saved", Money.format(o.savedPaise), C.green, Modifier.weight(1f))
+                    val left = o.incomePaise - o.spendPaise - o.savedPaise
+                    Stat("Left over", Money.format(left), if (left < 0) C.red else C.ink, Modifier.weight(1f))
                 }
             }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.card)
-                        .clickable { nav.go(Screen.Monthly(month.toString())) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Monthly report", style = Body.copy(fontWeight = FontWeight.SemiBold))
-                        Text("Scan a month's messages and see where the money went", style = Small)
-                    }
-                    Text("Open", color = C.green, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            if (review > 0) item {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.amberTint).clickable { nav.go(Screen.Review(null)) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("$review payment${if (review == 1) "" else "s"} need a quick look", style = Body, modifier = Modifier.weight(1f))
-                    Text("Review", color = C.amberInk, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            item { SectionTitle("Recent", trailing = "Sorted automatically") }
-            if (recent.isEmpty()) item {
+
+            // Available balance.
+            if (o.balances.isNotEmpty() && o.isCurrentMonth) item {
                 Panel {
-                    Text("No payments yet", style = Label)
-                    Text("They appear here as your bank and UPI alerts arrive. You can also paste a bank SMS with the + button to try it.", style = Body.copy(color = C.muted))
-                }
-            } else item {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
-                    recent.forEachIndexed { i, t ->
-                        TxnRow(t) { nav.go(Screen.Review(t.id)) }
-                        if (i < recent.lastIndex) HorizontalDivider(color = C.divider)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Column(Modifier.weight(1f)) {
+                            Text("AVAILABLE BALANCE", style = Small.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp))
+                            Text(Money.format(o.totalBalancePaise), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = C.ink)
+                        }
+                        Text("${o.balances.size} account${if (o.balances.size == 1) "" else "s"}", style = Small)
+                    }
+                    o.balances.forEach { b ->
+                        HorizontalDivider(color = C.divider)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${b.account.institution} ••${b.account.last4}", style = Body)
+                                Text(
+                                    if (b.movesSince == 0) "Bank balance on ${Time.day(b.reportedAt)}"
+                                    else "Estimated: ${Time.day(b.reportedAt)} balance + ${b.movesSince} payment${if (b.movesSince == 1) "" else "s"} since",
+                                    style = Small,
+                                )
+                            }
+                            Text(Money.format(b.estimatedPaise), style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (b.estimatedPaise < 0) C.red else C.ink))
+                        }
                     }
                 }
             }
-            if (state.txns.size > recent.size) item {
-                TextButton(onClick = { nav.go(Screen.AllTxns) }, modifier = Modifier.fillMaxWidth()) { Text("See all ${state.txns.size} payments", color = C.green) }
+
+            if (!o.hasData) item {
+                Panel {
+                    Text("No payments in ${Time.monthLabel(month)} yet", style = Label)
+                    Text("Scan this month's messages from the Monthly report, or wait for bank alerts to arrive.", style = Body.copy(color = C.muted))
+                    TextButton(onClick = { nav.go(Screen.Monthly(month.toString())) }) { Text("Open monthly report", color = C.green) }
+                }
+            }
+
+            // Pace chart.
+            if (o.hasData) item {
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Spending pace", style = Label, modifier = Modifier.weight(1f))
+                        o.prevMonthTotalPaise?.let { Text("${shortMonth(month.minusMonths(1))} total ${Money.compact(it)}", style = Small) }
+                    }
+                    PaceChart(o.cumulative, o.prevCumulative, month.lengthOfMonth(), month)
+                }
+            }
+
+            // Top 3 categories.
+            if (o.top.isNotEmpty()) item {
+                Panel(onClick = { nav.go(Screen.Monthly(month.toString())) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Top categories", style = Label, modifier = Modifier.weight(1f))
+                        Text("vs ${shortMonth(month.minusMonths(1))}", style = Small)
+                    }
+                    o.top.forEachIndexed { i, c ->
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(categoryColor(c.categoryId).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                                Text("${i + 1}", color = categoryColor(c.categoryId), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(Categories.name(c.categoryId), style = Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                                    DeltaChip(c.paise, c.prevPaise)
+                                    Text(Money.format(c.paise), style = Body.copy(fontWeight = FontWeight.SemiBold))
+                                }
+                                val budget = c.budgetPaise
+                                if (budget != null && budget > 0) {
+                                    Bar(c.paise.toFloat() / budget, color = if (c.paise > budget) C.red else categoryColor(c.categoryId))
+                                    Text("${c.sharePct}% of spending · ${Money.format(c.paise)} of ${Money.format(budget)} budget", style = Small)
+                                } else {
+                                    Bar(c.sharePct / 100f, color = categoryColor(c.categoryId))
+                                    Text("${c.sharePct}% of spending · ${Money.format(c.prevPaise)} last month", style = Small)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Category ring.
+            if (o.shares.isNotEmpty()) item {
+                Panel {
+                    Text("Where it went", style = Label)
+                    DonutWithLegend(o.shares, o.spendPaise) { id -> if (id == null) "Others" else Categories.name(id) }
+                }
+            }
+
+            // Six months.
+            if (o.trend.size >= 2) item {
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Month by month", style = Label, modifier = Modifier.weight(1f))
+                        val avg = o.trend.filter { it.month != month || !o.isCurrentMonth }.map { it.spendPaise }.let { if (it.isEmpty()) 0L else it.sum() / it.size }
+                        if (avg > 0) Text("Avg spend ${Money.compact(avg)}", style = Small)
+                    }
+                    TrendBars(o.trend, month) { m -> month = m }
+                }
+            }
+
+            // Bills coming up.
+            if (o.upcoming.isNotEmpty()) item {
+                Panel {
+                    Text("Due in the next 10 days", style = Label)
+                    o.upcoming.forEach { r ->
+                        Row {
+                            Text("${r.payee} · around the ${ordinal(r.dayOfMonth)}", style = Body, modifier = Modifier.weight(1f))
+                            Text(Money.format(r.typicalPaise), style = Body.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                }
+            }
+
+            if (o.transfersPaise > 0) item {
+                Text("${Money.format(o.transfersPaise)} of card bill payments and transfers between your own accounts is not counted as spending or income.",
+                    style = Small, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickLink("Monthly report", "Scan & analyse", Modifier.weight(1f)) { nav.go(Screen.Monthly(month.toString())) }
+                    if (review > 0) QuickLink("Review", "$review waiting", Modifier.weight(1f), highlight = true) { nav.go(Screen.Review(null)) }
+                    else QuickLink("All payments", "${state.txns.size} on this phone", Modifier.weight(1f)) { nav.go(Screen.AllTxns) }
+                }
+            }
+
+            if (recent.isNotEmpty()) {
+                item { SectionTitle("Recent in ${shortMonth(month)}") }
+                item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
+                        recent.forEachIndexed { i, t ->
+                            TxnRow(t) { nav.go(Screen.Review(t.id)) }
+                            if (i < recent.lastIndex) HorizontalDivider(color = C.divider)
+                        }
+                    }
+                }
             }
         }
         FloatingActionButton(
@@ -151,6 +288,16 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
 }
 
 @Composable
+private fun QuickLink(title: String, sub: String, modifier: Modifier, highlight: Boolean = false, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).background(if (highlight) C.amberTint else C.card).clickable(onClick = onClick).padding(12.dp),
+    ) {
+        Text(title, style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (highlight) C.amberInk else C.ink))
+        Text(sub, style = Small)
+    }
+}
+
+@Composable
 fun Stat(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
     Column(modifier.clip(RoundedCornerShape(12.dp)).background(C.card).padding(10.dp)) {
         Text(label, style = Small)
@@ -161,7 +308,7 @@ fun Stat(label: String, value: String, color: Color, modifier: Modifier = Modifi
 @Composable
 fun AllTxnsScreen(state: LedgerState, nav: Nav) {
     val list = state.txns.sortedByDescending { it.occurredAt }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item { Header("All payments", subtitle = "${list.size} on this phone", onBack = { nav.back() }) }
         items(list, key = { it.id }) { t ->
             Column(Modifier.background(C.card)) {

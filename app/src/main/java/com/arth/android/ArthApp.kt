@@ -28,6 +28,9 @@ class ArthApp : Application() {
         repo = Repository(SecureStore(this))
         repo.load()
         createChannel()
+        if (repo.state.value.settings.dailySummary) {
+            runCatching { com.arth.android.capture.DailyScheduler.schedule(this, repo.state.value.settings.summaryHour, replace = false) }
+        }
     }
 
     private fun createChannel() {
