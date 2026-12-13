@@ -45,7 +45,7 @@ object LedgerCodec {
                     "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId)
             },
             "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
-            "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise, "key" to it.linkedKey, "start" to it.startedAt) },
+            "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise, "keys" to it.linkedKeys, "start" to it.startedAt, "purpose" to it.purpose) },
             "rules" to s.rules.map { mapOf("key" to it.counterpartyKey, "cat" to it.categoryId) },
             "alerts" to s.alerts.map {
                 mapOf("id" to it.id, "kind" to it.kind.name, "sev" to it.severity.name, "title" to it.title, "detail" to it.detail,
@@ -102,7 +102,10 @@ object LedgerCodec {
                 )
             },
             budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
-            goals = list("goals").map { Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly"), it["key"] as String?, it.l("start")) },
+            goals = list("goals").map {
+                val keys = ((it["keys"] as? List<Any?>) ?: listOfNotNull(it["key"])).mapNotNull { k -> k as? String }
+                Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly"), keys, it.l("start"), (it["purpose"] as? String) ?: "other")
+            },
             rules = list("rules").map { CategoryRule(it.s("key"), it.s("cat")) },
             alerts = list("alerts").map {
                 Alert(it.s("id"), enumOr(it["kind"], AlertKind.SUSPICIOUS_MESSAGE), enumOr(it["sev"], Severity.LOW), it.s("title"),

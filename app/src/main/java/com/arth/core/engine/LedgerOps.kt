@@ -115,10 +115,27 @@ object LedgerOps {
     }
 
     /** Turns a regular payment into a goal: its past and future payments count as progress. */
-    fun goalFromPayments(state: LedgerState, c: GoalFinder.Candidate, name: String, targetPaise: Long): LedgerState {
-        val g = Goal("auto:" + c.key, name.trim().ifEmpty { c.name }, targetPaise, 0, c.monthlyPaise, linkedKey = c.key, startedAt = c.firstAt)
+    fun goalFromPayments(state: LedgerState, c: GoalFinder.Candidate, name: String, targetPaise: Long, purpose: String = "other"): LedgerState {
+        val g = Goal("auto:" + c.key, name.trim().ifEmpty { c.name }, targetPaise, 0, c.monthlyPaise, linkedKeys = listOf(c.key), startedAt = c.firstAt, purpose = purpose)
         return state.copy(goals = state.goals.filterNot { it.id == g.id } + g)
     }
+
+    /** A goal planned ahead (a house, a car), before any payment funds it. */
+    fun createGoal(state: LedgerState, purpose: String, name: String, targetPaise: Long, monthlyPaise: Long, savedPaise: Long, now: Long): LedgerState {
+        val g = Goal("g:" + UUID.randomUUID().toString().take(8), name.trim().ifEmpty { com.arth.core.GoalPurposes.get(purpose).defaultName },
+            targetPaise, savedPaise, monthlyPaise, emptyList(), now, purpose)
+        return state.copy(goals = state.goals + g)
+    }
+
+    /** Adds a regular payment (e.g. a second SIP) to an existing goal; its past payments count too. */
+    fun linkToGoal(state: LedgerState, goalId: String, c: GoalFinder.Candidate): LedgerState = state.copy(goals = state.goals.map { g ->
+        if (g.id != goalId || c.key in g.linkedKeys) g
+        else g.copy(linkedKeys = g.linkedKeys + c.key, monthlyPaise = g.monthlyPaise + c.monthlyPaise,
+            startedAt = if (g.linkedKeys.isEmpty()) c.firstAt else minOf(g.startedAt, c.firstAt))
+    })
+
+    fun unlinkFromGoal(state: LedgerState, goalId: String, key: String): LedgerState =
+        state.copy(goals = state.goals.map { if (it.id == goalId) it.copy(linkedKeys = it.linkedKeys - key) else it })
 
     fun dismissGoalCandidate(state: LedgerState, key: String): LedgerState =
         state.copy(settings = state.settings.copy(dismissedGoalKeys = (state.settings.dismissedGoalKeys + key).distinct()))

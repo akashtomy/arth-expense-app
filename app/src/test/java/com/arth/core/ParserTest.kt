@@ -78,7 +78,7 @@ class SmsParserTest {
         assertEquals(1_12_000_00L, p.amountPaise)
         assertEquals(Direction.CREDIT, p.direction)
         assertEquals(1_45_210_55L, p.balancePaise)
-        assertEquals("Acme Tech Pvt Ltd Salary", p.payee)
+        assertEquals("Acme Tech Pvt Ltd", p.payee)
         assertEquals(Channel.NEFT, p.channel)
     }
 

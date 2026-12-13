@@ -52,7 +52,16 @@ object SmsParser {
         Regex("(?i)\\bfrom\\s+(?:vpa\\s+)?([A-Za-z0-9&'.@ _-]{2,50}?)(?=\\s+(?:on|via|ref|upi|into|to|for|\\(|avl|\\d{2}[-/])|[.;,]|$)"),
         Regex("(?i)\\bby\\s+(?:neft|imps|rtgs|upi)?[\\s-]*([A-Za-z][A-Za-z0-9&'. _-]{2,40}?)(?=\\s+(?:on|ref|avl|\\()|[.;,]|$)"),
         Regex("(?i)\\binfo:\\s*([A-Za-z0-9&'@ /_-]{3,60}?)(?=\\.|$)"),
+        // Autopay / mandate debits: "towards ACH D- ICCL-ZERODHA COIN SIP".
+        Regex("(?i)\\btowards\\s+([A-Za-z0-9&'@ /_-]{3,60}?)(?=\\s+(?:on|ref|avl|via)\\b|[.;,]|$)"),
     )
+
+    /** An organisation name anywhere in the text: "ARCONE.AI PRIVATE LIMITED", "Acme Technologies Pvt Ltd". */
+    private val orgName = Regex(
+        "(?i)\\b([A-Z][A-Za-z0-9&.']*(?:[ ][A-Za-z0-9&.']+){0,5}?[ ](?:private limited|pvt\\.? ?ltd|limited|ltd|llp|inc|corporation|corp))\\b"
+    )
+    /** Where the balance or the bank's small print starts; payee names come before it. */
+    private val tailStart = Regex("(?i)(\\bavl\\.? ?bal|\\bavailable bal|\\bbal(?:ance)?\\s*[:-]|\\bcheque deposits|\\bsubject to|\\bnot you\\b|\\bif not (?:done|you)|\\bcall \\d)")
 
     private val selfWords = Regex("(?i)^(your|ur|a/?c|account|hdfc bank|icici bank|sbi|axis bank|kotak|bank|card|self|the)\\b")
     private val foreignWords = Regex("(?i)\\b(usd|eur|gbp|aed|sgd|international|intl|foreign currency|forex)\\b")
@@ -137,8 +146,19 @@ object SmsParser {
         }
     }
 
-    private fun findPayee(t: String, direction: Direction): String? {
-        val order = if (direction == Direction.CREDIT) listOf(4, 5, 1, 0, 2, 3, 6) else listOf(0, 1, 2, 3, 4, 5, 6)
+    private fun findPayee(full: String, direction: Direction): String? {
+        // Ignore the balance and small print ("... subject to clearing") when looking for the other party.
+        val cut = tailStart.find(full)?.range?.first?.takeIf { it > 20 }
+        val t = if (cut != null) full.substring(0, cut) else full
+        // Money in from a company: its name is the best payee, wherever the bank put it in the narration.
+        if (direction == Direction.CREDIT) orgName.find(t)?.let { m ->
+            // The match can start early ("by NEFT from Acme ..."): drop leading filler words and codes.
+            val filler = setOf("by", "from", "for", "to", "neft", "imps", "rtgs", "upi", "ach", "nach", "credited", "deposited", "transfer", "trf", "salary", "the", "a/c", "ac", "-", "/")
+            val name = m.groupValues[1].trim().split(' ').dropWhile { w -> w.lowercase().trim('-', '/', ':') in filler || w.any { it.isDigit() } || w.trim('-', '/').isEmpty() }
+                .joinToString(" ").trim().trimStart('-', ' ')
+            if (!selfWords.containsMatchIn(name) && !Regex("(?i)\\b(bank|hdfc|icici|sbi|axis|kotak)\\b").containsMatchIn(name)) cleanPayee(name)?.let { return it }
+        }
+        val order = if (direction == Direction.CREDIT) listOf(4, 5, 1, 0, 2, 3, 6) else listOf(0, 1, 7, 2, 3, 4, 5, 6)
         for (i in order) {
             val m = payeePatterns[i].find(t) ?: continue
             val p = cleanPayee(m.groupValues[1]) ?: continue
@@ -152,6 +172,8 @@ object SmsParser {
         var p = raw.trim().trim('.', '-', '*', ',', ';', ':').trim()
         // Card-on-UPI merchants arrive as "upi-t shop" or "UPI/Sharma Tea".
         p = p.replace(Regex("(?i)^upi[-/ ]+"), "").trim()
+        // Mandate prefixes: "ACH D- ICCL-ZERODHA", "NACH DR ...".
+        p = p.replace(Regex("(?i)^(?:n?ach)(?:\\s*(?:d|dr|debit))?\\s*[-/:]?\\s*"), "").trim()
         p = p.replace(Regex("(?i)\\s+(on|via|ref|not you.*)$"), "").trim()
         if (p.length < 2) return null
         if (p.all { it.isDigit() || it == ' ' }) return null

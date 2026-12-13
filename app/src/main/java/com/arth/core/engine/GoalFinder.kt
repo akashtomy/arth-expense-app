@@ -31,7 +31,12 @@ object GoalFinder {
         val why: String,
     )
 
-    data class Progress(val goal: Goal, val contributedPaise: Long, val totalPaise: Long, val payments: Int, val monthsToTarget: Int?)
+    data class Funding(val key: String, val payee: String, val paise: Long, val payments: Int)
+    data class Progress(
+        val goal: Goal, val contributedPaise: Long, val totalPaise: Long, val payments: Int, val monthsToTarget: Int?,
+        /** Which payments fund the goal, e.g. two SIPs for retirement. */
+        val funding: List<Funding> = emptyList(),
+    )
 
     private val autopayWords = Regex("(?i)(\\bnach\\b|\\bach\\b|ach d|autopay|auto pay|auto-debit|e-?mandate|standing instruction|\\bsip\\b|systematic)")
     private val fundWords = Regex("(?i)(mutual fund|\\bmf\\b|iccl|indian clearing|bse ltd|bse limited|nse clearing|nsccl|zerodha|groww|kuvera|coin by|paytm money|upstox|indmoney|\\bcams\\b|kfin|amc\\b|asset management)")
@@ -56,7 +61,7 @@ object GoalFinder {
 
     /** Regular saving-like payments not yet linked to a goal or dismissed. */
     fun candidates(state: LedgerState, now: Long): List<Candidate> {
-        val linked = state.goals.mapNotNull { it.linkedKey }.toSet()
+        val linked = linkedKeys(state)
         val dismissed = state.settings.dismissedGoalKeys.toSet()
         val since = now - 125 * Time.DAY
         return state.txns.filter { it.direction == Direction.DEBIT }
@@ -96,15 +101,24 @@ object GoalFinder {
 
     /** Progress of a goal: opening amount plus payments to its linked counterparty since it started. */
     fun progress(state: LedgerState, goal: Goal, now: Long = System.currentTimeMillis()): Progress {
-        val paid = if (goal.linkedKey == null) emptyList()
-        else state.txns.filter { it.direction == Direction.DEBIT && it.counterpartyKey == goal.linkedKey && it.occurredAt >= goal.startedAt && it.occurredAt <= now }
+        val keys = goal.linkedKeys.toSet()
+        val paid = if (keys.isEmpty()) emptyList()
+        else state.txns.filter { it.direction == Direction.DEBIT && it.counterpartyKey in keys && it.occurredAt >= goal.startedAt && it.occurredAt <= now }
         val contributed = paid.sumOf { it.amountPaise }
         val total = goal.savedPaise + contributed
         val left = goal.targetPaise - total
         val months = if (goal.targetPaise > 0 && left > 0 && goal.monthlyPaise > 0) ((left + goal.monthlyPaise - 1) / goal.monthlyPaise).toInt() else null
-        return Progress(goal, contributed, total, paid.size, months)
+        val byPayee = paid.groupBy { it.counterpartyKey }.map { (k, l) -> Funding(k, l.maxBy { it.occurredAt }.payee, l.sumOf { it.amountPaise }, l.size) }
+            .sortedByDescending { it.paise }
+        return Progress(goal, contributed, total, paid.size, months, byPayee)
     }
 
     /** Keys of goal-linked payments: these count as saving, not spending or transfers. */
-    fun linkedKeys(state: LedgerState): Set<String> = state.goals.mapNotNull { it.linkedKey }.toSet()
+    fun linkedKeys(state: LedgerState): Set<String> = state.goals.flatMap { it.linkedKeys }.toSet()
+
+    /** Likely purpose of a regular payment (NPS → retirement, Sukanya → children), or null to let the person choose. */
+    fun guessPurpose(state: LedgerState, c: Candidate): String? {
+        val t = state.txns.lastOrNull { it.counterpartyKey == c.key }
+        return com.arth.core.GoalPurposes.guess(listOfNotNull(c.name, t?.payee, t?.rawText).joinToString(" "))
+    }
 }

@@ -95,11 +95,44 @@ data class Goal(
     /** Money already set aside before Arth (opening amount). */
     val savedPaise: Long,
     val monthlyPaise: Long,
-    /** Payments to this counterparty (a SIP, an own or joint account) count as contributions to the goal. */
-    val linkedKey: String? = null,
+    /** Regular payments that fund this goal (SIPs, an own or joint account): each payment counts as a contribution. */
+    val linkedKeys: List<String> = emptyList(),
     /** Contributions from this time on are counted. */
     val startedAt: Long = 0,
+    /** retirement, house, car, children, emergency, travel, wedding, education, other: see [GoalPurposes]. */
+    val purpose: String = "other",
 )
+
+data class GoalPurpose(val id: String, val label: String, val defaultName: String)
+
+/** What people save for. Used to name goals and to suggest which payments belong to which goal. */
+object GoalPurposes {
+    val all = listOf(
+        GoalPurpose("retirement", "Retirement", "Retirement"),
+        GoalPurpose("house", "Buy a house", "House"),
+        GoalPurpose("car", "Buy a car", "Car"),
+        GoalPurpose("children", "Children", "Children's future"),
+        GoalPurpose("education", "Education", "Education"),
+        GoalPurpose("emergency", "Emergency fund", "Emergency fund"),
+        GoalPurpose("travel", "Travel", "Travel"),
+        GoalPurpose("wedding", "Wedding", "Wedding"),
+        GoalPurpose("other", "Something else", "Savings"),
+    )
+    fun get(id: String): GoalPurpose = all.firstOrNull { it.id == id } ?: all.last()
+
+    private val hints = listOf(
+        "retirement" to Regex("(?i)(\\bnps\\b|pension|retire|ppf|\\bepf\\b|vpf)"),
+        "children" to Regex("(?i)(sukanya|ssy|child|kid|junior|school|tuition)"),
+        "house" to Regex("(?i)(home|house|flat|apartment|down ?payment|property)"),
+        "car" to Regex("(?i)(\\bcar\\b|vehicle|auto loan)"),
+        "travel" to Regex("(?i)(travel|holiday|trip|vacation)"),
+        "wedding" to Regex("(?i)(wedding|marriage)"),
+        "emergency" to Regex("(?i)(emergency|liquid fund|rainy)"),
+    )
+
+    /** A likely purpose from a payee or message, or null when the person should choose. */
+    fun guess(text: String): String? = hints.firstOrNull { it.second.containsMatchIn(text) }?.first
+}
 
 /** A user correction that becomes a standing rule: this counterparty always goes to this category. */
 data class CategoryRule(val counterpartyKey: String, val categoryId: String)

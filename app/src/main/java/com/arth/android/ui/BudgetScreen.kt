@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.arth.android.data.Repository
 import com.arth.core.Categories
 import com.arth.core.Goal
+import com.arth.core.GoalPurposes
 import com.arth.core.LedgerState
 import com.arth.core.Money
 import com.arth.core.engine.BudgetEngine
@@ -64,7 +65,7 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val planIncome = state.settings.salaryPaise.takeIf { it > 0 } ?: pay.lastSalaryPaise ?: summary.incomePaise
     val fixedPlanned = envelopes.filter { Categories.get(it.categoryId).fixed }.sumOf { it.plannedPaise }
     val flexPlanned = envelopes.filter { !Categories.get(it.categoryId).fixed }.sumOf { it.plannedPaise }
-    val linkedGoals = state.goals.filter { it.linkedKey != null }
+    val linkedGoals = state.goals.filter { it.linkedKeys.isNotEmpty() }
     val savingGoal = state.goals.firstOrNull { it.id == MONTHLY_SAVING }?.monthlyPaise ?: linkedGoals.sumOf { it.monthlyPaise }
     val unplanned = planIncome - fixedPlanned - flexPlanned - savingGoal
     val split = BudgetEngine.split(state, month)
@@ -76,6 +77,7 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
     var salaryRuleEdit by remember { mutableStateOf(false) }
     var makeGoal by remember { mutableStateOf<GoalFinder.Candidate?>(null) }
     var goalMenu by remember { mutableStateOf<Goal?>(null) }
+    var planGoal by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(nav.flash) }
     LaunchedEffect(Unit) { nav.flash = null }
 
@@ -204,7 +206,10 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
             val p = GoalFinder.progress(state, g, now)
             Panel(onClick = { goalMenu = g }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.name, style = Label, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(g.name, style = Label)
+                        Text(GoalPurposes.get(g.purpose).label, style = Small)
+                    }
                     Text(Money.format(p.totalPaise), style = Label)
                 }
                 if (g.targetPaise > 0) {
@@ -214,9 +219,11 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 } else {
                     Text("${Money.format(g.monthlyPaise)} a month · no target set", style = Small)
                 }
-                if (g.linkedKey != null) Text("${p.payments} payment${if (p.payments == 1) "" else "s"} counted automatically", style = Small)
+                if (p.funding.isNotEmpty()) Text("Funded by " + p.funding.joinToString(", ") { "${it.payee} ${Money.format(it.paise)}" }, style = Small)
+                else if (g.linkedKeys.isEmpty()) Text("No payment linked yet: link a SIP or transfer when Arth finds one", style = Small)
             }
         }
+        SecondaryButton("Plan a goal: retirement, house, car, children…", fg = C.green) { planGoal = true }
         val fund = state.goals.firstOrNull { it.id == "emergency" }
         Panel(onClick = { goalEdit = true }) {
             Text("Emergency fund", style = Label)
@@ -254,17 +261,26 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
         savingEdit = false
     }
     makeGoal?.let { c ->
-        GoalDialog("Make it a goal", c.name, 0, c.why, onDismiss = { makeGoal = null }) { name, target ->
-            repo.update { LedgerOps.goalFromPayments(it, c, name, target) }
+        MakeGoalDialog(state, c, GoalFinder.guessPurpose(state, c), onDismiss = { makeGoal = null },
+            onAddTo = { goalId -> repo.update { LedgerOps.linkToGoal(it, goalId, c) }; makeGoal = null },
+        ) { purpose, name, target ->
+            repo.update { LedgerOps.goalFromPayments(it, c, name, target, purpose) }
             makeGoal = null
         }
     }
     goalMenu?.let { g ->
-        GoalDialog("Edit goal", g.name, g.targetPaise, null, onDelete = { repo.update { LedgerOps.deleteGoal(it, g.id) }; goalMenu = null },
-            onDismiss = { goalMenu = null }) { name, target ->
-            repo.update { LedgerOps.upsertGoal(it, g.copy(name = name.ifBlank { g.name }, targetPaise = target)) }
+        val p = GoalFinder.progress(state, g, now)
+        GoalEditDialog(g, p, onDismiss = { goalMenu = null },
+            onUnlink = { key -> repo.update { LedgerOps.unlinkFromGoal(it, g.id, key) }; goalMenu = null },
+            onDelete = { repo.update { LedgerOps.deleteGoal(it, g.id) }; goalMenu = null },
+        ) { name, target, monthly ->
+            repo.update { LedgerOps.upsertGoal(it, g.copy(name = name.ifBlank { g.name }, targetPaise = target, monthlyPaise = monthly)) }
             goalMenu = null
         }
+    }
+    if (planGoal) PlanGoalDialog(onDismiss = { planGoal = false }) { purpose, name, target, monthly, saved ->
+        repo.update { LedgerOps.createGoal(it, purpose, name, target, monthly, saved, System.currentTimeMillis()) }
+        planGoal = false
     }
     if (salaryRuleEdit) SalaryRuleDialog(state.settings.salaryRule, pay, onDismiss = { salaryRuleEdit = false }) { r ->
         repo.update { LedgerOps.setSalaryRule(it, r) }
@@ -490,24 +506,125 @@ private fun SalaryRuleDialog(current: SalaryRule, p: PayCycle.Pattern, onDismiss
     )
 }
 
-/** Name and optional target for a goal. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GoalDialog(title: String, name0: String, target0: Long, note: String?, onDelete: (() -> Unit)? = null, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
-    var name by remember { mutableStateOf(name0) }
-    var target by remember { mutableStateOf(if (target0 > 0) (target0 / 100).toString() else "") }
+private fun PurposeChips(selected: String?, onPick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        GoalPurposes.all.forEach { p ->
+            val on = p.id == selected
+            Text(p.label, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) Color.White else C.ink,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.divider).clickable { onPick(p.id) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp))
+        }
+    }
+}
+
+/** A regular payment becomes a new goal (with a purpose) or funds a goal that already exists. */
+@Composable
+private fun MakeGoalDialog(
+    state: LedgerState, c: GoalFinder.Candidate, guess: String?, onDismiss: () -> Unit,
+    onAddTo: (String) -> Unit, onCreate: (purpose: String, name: String, target: Long) -> Unit,
+) {
+    var purpose by remember { mutableStateOf(guess) }
+    var name by remember { mutableStateOf(guess?.let { GoalPurposes.get(it).defaultName } ?: "") }
+    var target by remember { mutableStateOf("") }
+    val existing = state.goals.filter { it.id != MONTHLY_SAVING }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text("What is ${c.name} for?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                note?.let { Text(it, style = Small) }
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Goal name, e.g. Retirement, House, Joint account") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("${Money.format(c.monthlyPaise)} a month · ${Money.format(c.contributedPaise)} so far. Past and future payments count towards the goal.", style = Small)
+                if (existing.isNotEmpty()) {
+                    Text("Add to a goal you have", style = Small.copy(fontWeight = FontWeight.SemiBold))
+                    existing.forEach { g ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.divider).clickable { onAddTo(g.id) }.padding(10.dp)) {
+                            Text(g.name, style = Body, modifier = Modifier.weight(1f))
+                            Text("Add", style = Body.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                    Text("Or start a new goal", style = Small.copy(fontWeight = FontWeight.SemiBold))
+                }
+                PurposeChips(purpose) { purpose = it; name = GoalPurposes.get(it).defaultName }
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Goal name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 RupeeField("Target amount (optional)", target) { target = it }
-                Text("Every payment to it, past and future, counts towards the goal and as saving, not spending.", style = Small)
-                onDelete?.let { TextButton(onClick = it) { Text("Delete goal", color = C.red) } }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, (target.toLongOrNull() ?: 0L) * 100) }) { Text("Save", color = C.green) } },
+        confirmButton = {
+            TextButton(onClick = { onCreate(purpose ?: "other", name.ifBlank { c.name }, (target.toLongOrNull() ?: 0L) * 100) }, enabled = purpose != null) {
+                Text("Create goal", color = C.green)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
+    )
+}
+
+/** A goal planned ahead: purpose, target, what goes in each month, what is already saved. */
+@Composable
+private fun PlanGoalDialog(onDismiss: () -> Unit, onSave: (purpose: String, name: String, target: Long, monthly: Long, saved: Long) -> Unit) {
+    var purpose by remember { mutableStateOf("retirement") }
+    var name by remember { mutableStateOf(GoalPurposes.get("retirement").defaultName) }
+    var target by remember { mutableStateOf("") }
+    var monthly by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Plan a goal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PurposeChips(purpose) { purpose = it; name = GoalPurposes.get(it).defaultName }
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Goal name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                RupeeField("Target amount", target) { target = it }
+                RupeeField("Each month (optional)", monthly) { monthly = it }
+                RupeeField("Already saved (optional)", saved) { saved = it }
+                Text("When Arth finds a SIP or transfer for it, tap Make it a goal and add it here.", style = Small)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(purpose, name, (target.toLongOrNull() ?: 0L) * 100, (monthly.toLongOrNull() ?: 0L) * 100, (saved.toLongOrNull() ?: 0L) * 100)
+            }) { Text("Save", color = C.green) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
+    )
+}
+
+/** Edit a goal and see which payments fund it; unlink one, or delete the goal. */
+@Composable
+private fun GoalEditDialog(
+    g: Goal, p: GoalFinder.Progress, onDismiss: () -> Unit, onUnlink: (String) -> Unit, onDelete: () -> Unit,
+    onSave: (name: String, target: Long, monthly: Long) -> Unit,
+) {
+    var name by remember { mutableStateOf(g.name) }
+    var target by remember { mutableStateOf(if (g.targetPaise > 0) (g.targetPaise / 100).toString() else "") }
+    var monthly by remember { mutableStateOf(if (g.monthlyPaise > 0) (g.monthlyPaise / 100).toString() else "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(GoalPurposes.get(g.purpose).label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Goal name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                RupeeField("Target amount", target) { target = it }
+                RupeeField("Each month", monthly) { monthly = it }
+                Text("Saved so far ${Money.format(p.totalPaise)}" + (if (g.savedPaise > 0) " (including ${Money.format(g.savedPaise)} you had before)" else ""), style = Small)
+                if (p.funding.isNotEmpty()) {
+                    Text("Payments that fund it", style = Small.copy(fontWeight = FontWeight.SemiBold))
+                    p.funding.forEach { f ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(f.payee, style = Body)
+                                Text("${f.payments} payment${if (f.payments == 1) "" else "s"} · ${Money.format(f.paise)}", style = Small)
+                            }
+                            TextButton(onClick = { onUnlink(f.key) }) { Text("Unlink", color = C.red) }
+                        }
+                    }
+                }
+                TextButton(onClick = onDelete) { Text("Delete goal", color = C.red) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, (target.toLongOrNull() ?: 0L) * 100, (monthly.toLongOrNull() ?: 0L) * 100) }) { Text("Save", color = C.green) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
     )
 }

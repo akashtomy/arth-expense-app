@@ -50,6 +50,25 @@ class CycleTest {
         assertEquals(11200000L, BudgetEngine.summary(s, YearMonth.of(2026, 12)).incomePaise)
     }
 
+    @Test fun realHdfcSalaryMessage() {
+        // The user's own salary SMS (13 Dec 2026). Nothing here is specific to this employer or bank.
+        val text = "Update! INR 1,92,587.00 deposited in HDFC Bank A/c XX9972 on 30-OCT-26 for A2AINT01 - ARCONE.AI PRIVATE LIMITED - Salary - Oct-26 Salary.Avl bal INR 5,30,229.71. Cheque deposits in A/C are subject to clearing.."
+        val r = Pipeline.ingest(LedgerState(), RawEvent(Source.SMS, "VM-HDFCBK-S", text, at(2026, 10, 30)))
+        val t = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals(19258700L, t.amountPaise)
+        assertEquals("salary", t.categoryId)
+        assertEquals("Arcone.ai Private Limited", t.payee)
+        assertEquals(TxnStatus.CONFIRMED, t.status)
+        assertEquals(53022971L, r.state.accounts.single().lastBalancePaise)
+        // Paid on 30 Oct: counts for November.
+        assertEquals(19258700L, BudgetEngine.summary(r.state, YearMonth.of(2026, 11)).incomePaise)
+        // Same shape from another bank and employer.
+        val other = "Rs.85,000.00 credited to a/c XX1234 on 31-12-26 by NEFT-N36512345 GLOBEX TECHNOLOGIES PVT LTD SALARY DEC. Avl Bal Rs.1,02,000.00"
+        val t2 = (Pipeline.ingest(LedgerState(), RawEvent(Source.SMS, "AX-ICICIB-S", other, at(2026, 12, 31))).outcome as Pipeline.Outcome.Added).txn
+        assertEquals("salary", t2.categoryId)
+        assertTrue(t2.payee.startsWith("Globex Technologies"))
+    }
+
     private fun sms(s: LedgerState, text: String, time: Long) = Pipeline.ingest(s, RawEvent(Source.SMS, "VM-HDFCBK-S", text, time)).state
 
     @Test fun regularSipOwnTransferAndJointAccountBecomeGoalCandidates() {
@@ -83,5 +102,33 @@ class CycleTest {
         assertEquals(before - 2000000L, BudgetEngine.summary(linked, YearMonth.of(2026, 12)).spendPaise)
         s = LedgerOps.dismissGoalCandidate(s, joint.key)
         assertTrue(GoalFinder.candidates(s, at(2026, 12, 13)).isEmpty())
+    }
+
+    @Test fun goalsHavePurposesAndSeveralPaymentsCanFundOne() {
+        var s = LedgerState()
+        for (m in 9..12) {
+            s = sms(s, "Rs.5000.00 debited from A/c XX4521 on 05-$m-26 towards ACH D- ICCL-ZERODHA COIN SIP. Avl Bal Rs.90,000", at(2026, m, 5))
+            s = sms(s, "Rs.4000.00 debited from A/c XX4521 on 10-$m-26 towards ACH D- NPS TRUST PENSION. Avl Bal Rs.80,000", at(2026, m, 10))
+        }
+        val c = GoalFinder.candidates(s, at(2026, 12, 13))
+        assertEquals(2, c.size)
+        val nps = c.single { it.monthlyPaise == 400000L }
+        assertEquals("retirement", GoalFinder.guessPurpose(s, nps))
+        // Plan "Retirement" first, then link both payments to it.
+        s = LedgerOps.createGoal(s, "retirement", "", 1_00_00_000_00L, 0, 0, at(2026, 12, 13))
+        val id = s.goals.single().id
+        assertEquals("Retirement", s.goals.single().name)
+        c.forEach { s = LedgerOps.linkToGoal(s, id, it) }
+        val p = GoalFinder.progress(s, s.goals.single(), at(2026, 12, 13))
+        assertEquals(3600000L, p.totalPaise)
+        assertEquals(900000L, s.goals.single().monthlyPaise)
+        assertEquals(2, p.funding.size)
+        assertEquals(2000000L, p.funding.first().paise)
+        assertTrue(GoalFinder.candidates(s, at(2026, 12, 13)).isEmpty())
+        // Survives save and load.
+        val back = com.arth.core.io.LedgerCodec.decode(com.arth.core.io.LedgerCodec.encode(s))
+        assertEquals(s.goals, back.goals)
+        s = LedgerOps.unlinkFromGoal(s, id, nps.key)
+        assertEquals(2000000L, GoalFinder.progress(s, s.goals.single(), at(2026, 12, 13)).totalPaise)
     }
 }
