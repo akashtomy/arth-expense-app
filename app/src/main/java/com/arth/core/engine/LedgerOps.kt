@@ -114,6 +114,20 @@ object LedgerOps {
         return state.copy(accounts = state.accounts + a) to a.id
     }
 
+    /** Turns a regular payment into a goal: its past and future payments count as progress. */
+    fun goalFromPayments(state: LedgerState, c: GoalFinder.Candidate, name: String, targetPaise: Long): LedgerState {
+        val g = Goal("auto:" + c.key, name.trim().ifEmpty { c.name }, targetPaise, 0, c.monthlyPaise, linkedKey = c.key, startedAt = c.firstAt)
+        return state.copy(goals = state.goals.filterNot { it.id == g.id } + g)
+    }
+
+    fun dismissGoalCandidate(state: LedgerState, key: String): LedgerState =
+        state.copy(settings = state.settings.copy(dismissedGoalKeys = (state.settings.dismissedGoalKeys + key).distinct()))
+
+    fun deleteGoal(state: LedgerState, id: String): LedgerState = state.copy(goals = state.goals.filterNot { it.id == id })
+
+    fun setSalaryRule(state: LedgerState, rule: com.arth.core.SalaryRule): LedgerState =
+        state.copy(settings = state.settings.copy(salaryRule = rule))
+
     fun upsertGoal(state: LedgerState, goal: Goal): LedgerState =
         state.copy(goals = state.goals.filterNot { it.id == goal.id } + goal)
 

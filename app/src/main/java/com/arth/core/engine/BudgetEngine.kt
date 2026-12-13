@@ -38,10 +38,19 @@ object BudgetEngine {
 
     fun summary(state: LedgerState, month: YearMonth): MonthSummary {
         val txns = monthTxns(state, month)
-        val income = txns.filter { it.direction == Direction.CREDIT && Categories.get(it.categoryId).group == CategoryGroup.INCOME }.sumOf { it.amountPaise }
-        val spendTx = txns.filter { it.direction == Direction.DEBIT && Categories.isSpend(it.categoryId) }
+        // Salary counts for the month it funds (a salary on 29 Nov can be December's); other income by its date.
+        val rule = PayCycle.rule(state)
+        val from = Time.startOfMonth(month) - 15 * Time.DAY
+        val to = Time.endOfMonthExclusive(month) + 15 * Time.DAY
+        val income = state.txns.filter {
+            it.direction == Direction.CREDIT && Categories.get(it.categoryId).group == CategoryGroup.INCOME &&
+                it.occurredAt in from until to && PayCycle.incomeMonth(it, rule) == month
+        }.sumOf { it.amountPaise }
+        // Payments the person linked to a goal (a SIP, a joint account) are saving, not spending.
+        val goalKeys = GoalFinder.linkedKeys(state)
+        val spendTx = txns.filter { it.direction == Direction.DEBIT && Categories.isSpend(it.categoryId) && it.counterpartyKey !in goalKeys }
         val refunds = txns.filter { it.direction == Direction.CREDIT && it.categoryId == "refund" }.sumOf { it.amountPaise }
-        val saved = txns.filter { it.direction == Direction.DEBIT && Categories.get(it.categoryId).group == CategoryGroup.SAVING }.sumOf { it.amountPaise }
+        val saved = txns.filter { it.direction == Direction.DEBIT && (Categories.get(it.categoryId).group == CategoryGroup.SAVING || it.counterpartyKey in goalKeys) }.sumOf { it.amountPaise }
         val byCat = spendTx.groupBy { it.categoryId }.mapValues { (_, v) -> v.sumOf { it.amountPaise } }
         return MonthSummary(
             month = month,

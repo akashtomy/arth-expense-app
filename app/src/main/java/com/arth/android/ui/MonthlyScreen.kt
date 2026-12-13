@@ -76,7 +76,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
         scope.launch {
             scanResult = withContext(Dispatchers.IO) {
                 try {
-                    val events = if (BuildConfig.CAPTURE_ENABLED) SmsInbox.readRange(context, Time.startOfMonth(m), Time.endOfMonthExclusive(m)) else emptyList()
+                    val events = if (BuildConfig.CAPTURE_ENABLED) SmsInbox.readRange(context, scanFrom(m), Time.endOfMonthExclusive(m)) else emptyList()
                     val outcomes = repo.ingestAll(events)
                     // Old warnings from a past month are history: keep them listed without alarming.
                     if (m.isBefore(current)) repo.update { s ->
@@ -99,7 +99,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
             // Bank alert emails for the same month, from every connected Gmail account.
             if (repo.state.value.settings.emailAccounts.isNotEmpty()) {
                 val mail = withContext(Dispatchers.IO) {
-                    runCatching { MailSync.syncRange(context, repo, Time.startOfMonth(m), Time.endOfMonthExclusive(m)) }.getOrElse { emptyList() }
+                    runCatching { MailSync.syncRange(context, repo, scanFrom(m), Time.endOfMonthExclusive(m)) }.getOrElse { emptyList() }
                 }
                 if (mail.isNotEmpty()) scanResult = listOfNotNull(scanResult, MailSync.summary(mail)).joinToString("\n")
             }
@@ -131,7 +131,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
             if (BuildConfig.CAPTURE_ENABLED) {
                 Text("Scan bank messages for ${Time.monthLabel(month)}", style = Label)
                 Text("Reads this month's SMS on the phone" + (if (state.settings.emailAccounts.isNotEmpty()) " and bank emails from your connected Gmail" else "") +
-                    ". Only bank and card alerts are kept; payments already in Arth are not added twice.",
+                    ". It also reads the last $SCAN_EXTRA_DAYS days of the month before, so a salary paid early for this month is found. Only bank and card alerts are kept; payments already in Arth are not added twice.",
                     style = Body.copy(color = C.muted, fontSize = 13.sp))
                 if (scanning) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -323,3 +323,7 @@ private fun channelName(c: Channel) = when (c) {
     Channel.CASH -> "Cash"
     else -> c.name
 }
+
+/** A month scan also reads the end of the previous month: salaries for this month often arrive then. */
+const val SCAN_EXTRA_DAYS = 10
+fun scanFrom(m: java.time.YearMonth): Long = Time.startOfMonth(m) - SCAN_EXTRA_DAYS * Time.DAY

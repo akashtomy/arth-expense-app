@@ -87,6 +87,7 @@ fun TxnDetailScreen(repo: Repository, state: LedgerState, nav: Nav, id: String) 
             )
             val days = java.time.temporal.ChronoUnit.DAYS.between(date, java.time.LocalDate.now())
             Text(when (days) { 0L -> "Today"; 1L -> "Yesterday"; else -> "$days days ago" }, style = Small)
+            com.arth.core.engine.PayCycle.note(state, t)?.let { Text(it, style = Small.copy(color = C.green)) }
         }
 
         // Where the money came from / went.

@@ -64,7 +64,8 @@ data class MonthReport(
             }
             val usualAvg = if (usualMonths > 0) usual.mapValues { it.value / usualMonths } else emptyMap()
 
-            val spendTxns = txns.filter { it.direction == Direction.DEBIT && Categories.isSpend(it.categoryId) }
+            val goalKeys = GoalFinder.linkedKeys(state)
+            val spendTxns = txns.filter { it.direction == Direction.DEBIT && Categories.isSpend(it.categoryId) && it.counterpartyKey !in goalKeys }
             val total = summary.spendPaise.coerceAtLeast(1)
             val categories = summary.byCategory.entries.sortedByDescending { it.value }.map { (cat, v) ->
                 MonthReport.CategoryLine(cat, v, spendTxns.count { it.categoryId == cat }, ((v * 100.0) / total).roundToInt(), usualAvg[cat])

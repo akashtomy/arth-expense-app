@@ -17,6 +17,7 @@ import com.arth.core.Goal
 import com.arth.core.LedgerState
 import com.arth.core.PlanStyle
 import com.arth.core.EmailAccount
+import com.arth.core.SalaryRule
 import com.arth.core.Settings
 import com.arth.core.Severity
 import com.arth.core.Source
@@ -44,7 +45,7 @@ object LedgerCodec {
                     "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId)
             },
             "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
-            "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise) },
+            "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise, "key" to it.linkedKey, "start" to it.startedAt) },
             "rules" to s.rules.map { mapOf("key" to it.counterpartyKey, "cat" to it.categoryId) },
             "alerts" to s.alerts.map {
                 mapOf("id" to it.id, "kind" to it.kind.name, "sev" to it.severity.name, "title" to it.title, "detail" to it.detail,
@@ -54,6 +55,7 @@ object LedgerCodec {
                 mapOf("onboarded" to it.onboarded, "adult" to it.adultConfirmed, "salary" to it.salaryPaise, "payday" to it.payday.toLong(),
                     "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
                     "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt,
+                    "salaryRule" to it.salaryRule.name, "noGoal" to it.dismissedGoalKeys,
                     "email" to it.emailAccounts.map { a ->
                         mapOf("addr" to a.email, "added" to a.addedAt, "sync" to a.lastSyncAt, "reconnect" to a.needsReconnect,
                             "err" to a.lastError, "read" to a.emailsRead)
@@ -100,7 +102,7 @@ object LedgerCodec {
                 )
             },
             budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
-            goals = list("goals").map { Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly")) },
+            goals = list("goals").map { Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly"), it["key"] as String?, it.l("start")) },
             rules = list("rules").map { CategoryRule(it.s("key"), it.s("cat")) },
             alerts = list("alerts").map {
                 Alert(it.s("id"), enumOr(it["kind"], AlertKind.SUSPICIOUS_MESSAGE), enumOr(it["sev"], Severity.LOW), it.s("title"),
@@ -116,6 +118,8 @@ object LedgerCodec {
                 dailySummary = (settings["daily"] as? Boolean) ?: true,
                 summaryHour = (settings.ln("hour") ?: 21L).toInt(),
                 lastScanAt = settings.l("lastScan"), lastSummaryAt = settings.l("lastSummary"),
+                salaryRule = enumOr(settings["salaryRule"], SalaryRule.AUTO),
+                dismissedGoalKeys = ((settings["noGoal"] as? List<Any?>) ?: emptyList()).mapNotNull { it as? String },
                 emailAccounts = ((settings["email"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                     EmailAccount(it.s("addr"), it.l("added"), it.l("sync"), it.b("reconnect"), it["err"] as String?, it.l("read"))
                 },

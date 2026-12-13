@@ -52,10 +52,11 @@ data class Overview(
             val day = if (isCurrent) Time.date(now).dayOfMonth else days
             val s = BudgetEngine.summary(state, month)
 
-            val cumulative = cumulative(BudgetEngine.monthTxns(state, month), days).take(day)
+            val goalKeys = GoalFinder.linkedKeys(state)
+            val cumulative = cumulative(BudgetEngine.monthTxns(state, month).filter { it.counterpartyKey !in goalKeys }, days).take(day)
             val prev = month.minusMonths(1)
             val prevTx = BudgetEngine.monthTxns(state, prev)
-            val prevCum = if (prevTx.isEmpty()) emptyList() else cumulative(prevTx, prev.lengthOfMonth())
+            val prevCum = if (prevTx.isEmpty()) emptyList() else cumulative(prevTx.filter { it.counterpartyKey !in goalKeys }, prev.lengthOfMonth())
             val prevToDate = if (prevCum.isEmpty()) null else prevCum[minOf(day, prevCum.size) - 1]
             val prevSummary = if (prevTx.isEmpty()) null else BudgetEngine.summary(state, prev)
 

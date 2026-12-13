@@ -14,6 +14,8 @@ enum class Severity { LOW, MEDIUM, HIGH }
 enum class AlertKind { SUSPICIOUS_PAYMENT, SUSPICIOUS_MESSAGE, COLLECT_REQUEST, DUPLICATE_CHARGE, BUDGET }
 enum class AlertStatus { OPEN, SAFE, REPORTED, DISMISSED }
 enum class PlanStyle { FIFTY_THIRTY_TWENTY, ENVELOPES, PAY_YOURSELF_FIRST }
+/** Which month a salary counts for. AUTO: worked out from when salaries usually arrive. */
+enum class SalaryRule { AUTO, SAME_MONTH, NEXT_MONTH }
 
 /** Anything captured on the phone, before parsing. Text is never sent anywhere. */
 data class RawEvent(
@@ -86,7 +88,18 @@ data class Txn(
 
 data class Budget(val categoryId: String, val plannedPaise: Long)
 
-data class Goal(val id: String, val name: String, val targetPaise: Long, val savedPaise: Long, val monthlyPaise: Long)
+data class Goal(
+    val id: String,
+    val name: String,
+    val targetPaise: Long,
+    /** Money already set aside before Arth (opening amount). */
+    val savedPaise: Long,
+    val monthlyPaise: Long,
+    /** Payments to this counterparty (a SIP, an own or joint account) count as contributions to the goal. */
+    val linkedKey: String? = null,
+    /** Contributions from this time on are counted. */
+    val startedAt: Long = 0,
+)
 
 /** A user correction that becomes a standing rule: this counterparty always goes to this category. */
 data class CategoryRule(val counterpartyKey: String, val categoryId: String)
@@ -130,6 +143,9 @@ data class Settings(
     val lastScanAt: Long = 0,
     val lastSummaryAt: Long = 0,
     val emailAccounts: List<EmailAccount> = emptyList(),
+    val salaryRule: SalaryRule = SalaryRule.AUTO,
+    /** Regular payments the person said are not a goal. */
+    val dismissedGoalKeys: List<String> = emptyList(),
 )
 
 data class TaxProfile(
