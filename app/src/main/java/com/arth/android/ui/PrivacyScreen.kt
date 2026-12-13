@@ -96,6 +96,14 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
                 else "This app has no internet permission, so nothing can be sent anywhere.",
                 style = Body.copy(color = C.greenTint, fontSize = 13.sp))
         }
+        Panel(onClick = { nav.go(Screen.Investments) }) {
+            Text("📈 Investments (CAS statement)", style = Label)
+            Text("Your PAN is kept encrypted on this phone and used only to open the statement PDF.", style = Small)
+        }
+        Panel(onClick = { nav.go(Screen.WhatsNew) }) {
+            Text("✨ What's new in ${BuildConfig.VERSION_NAME}", style = Label)
+            Text("Release notes for every version", style = Small)
+        }
         SectionTitle("What Arth can read")
         if (!BuildConfig.CAPTURE_ENABLED) Panel {
             Text("Arth Lite: no SMS or notification access", style = Body)

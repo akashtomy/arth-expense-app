@@ -1,0 +1,62 @@
+# Arth release notes
+
+## 0.7.0 · 13 Dec 2026
+### New
+- Investments: Arth now reads your monthly Consolidated Account Statement (CAS) from CDSL, NSDL, CAMS or KFintech. One screen shows your stocks, ETFs, bonds and mutual funds across every broker (Zerodha, Groww and others) and fund house, with value, gain on funds, split by type and value by statement.
+- The CAS is found in your Gmail automatically, or you can open the PDF from your phone. The PDF is locked with your PAN: you enter it once and it is kept encrypted on this phone only.
+- The daily scan picks up each new statement and mentions it in the evening summary.
+- Category icons: every category now has an icon (🛒 groceries, 🍽️ dining, ⛽ fuel …) in lists, filters and charts. You can pick an icon for your own categories.
+- Release notes: this "What's new" page, shown once after each update and kept under Privacy and settings.
+
+### Improved
+- Salary SMS now shows your employer's name instead of the bank's wording, for any bank.
+- Autopay and NACH payments show the fund or company they go to.
+- Goals have a purpose (retirement, house, car, children, education, emergency, travel, wedding) and can be funded by more than one payment.
+
+## 0.6.0 · 13 Dec 2026
+### New
+- Salary counts for the month it pays for. A salary that lands in the last week of the month, or a day or two early or late for a holiday, is counted for the next month. You can change this under Budget → Salary.
+- Month scans look 10 days back, so an early salary is not missed.
+- Goals found in your payments: monthly SIPs, ETF autopays, deposits and transfers to your own or a joint account are suggested as goals. Payments linked to a goal count as saving, not spending.
+
+## 0.5.1 · 13 Dec 2026
+### Fixed
+- Pluxee meal wallet top-ups without a card number are read, credited to your meal card and need no review.
+
+## 0.5.0 · 13 Dec 2026
+### New
+- Payments tab: every payment for the month, filtered by spent, received, transfers and category, with search.
+- Tap any payment for its details: when, which account, how it was paid, category and other payments to the same payee.
+- Review by swiping: right to accept, left to choose another category, with undo.
+- Budget planner: set your income, add or change envelopes, create your own categories with colours.
+- Budget suggestions show exactly what will change before you apply them.
+- Meal cards (Pluxee, Sodexo, Zeta) as their own account with a balance.
+- Colour-coded categories with a colour-blind-safe palette.
+- Home is tappable: totals, categories and bills open the matching payments.
+
+## 0.4.1 · 10 Dec 2026
+### Changed
+- Lite build can read bank emails from Gmail too.
+- Lite and Full now share one app name on the phone. Install only one of them.
+
+## 0.4.0 · 9 Dec 2026
+### New
+- Gmail: connect one or more Gmail accounts and Arth reads bank alert emails (HDFC, Axis, Bank of Baroda, BOBCARD and others). Arth only talks to Gmail; nothing else leaves the phone.
+
+## 0.3.0 · 9 Dec 2026
+### New
+- Monthly overview with charts.
+- Daily automatic scan and an evening summary.
+- Transfers between your own accounts and credit-card bill payments are detected so they are not counted twice.
+
+## 0.2.0 · 6 Dec 2026
+### New
+- Monthly report: scan one month of bank SMS and see where the money went.
+
+## 0.1.1 · 29 Nov 2026
+### New
+- Lite build that installs from a browser.
+
+## 0.1.0 · 29 Nov 2026
+### New
+- First build: reads bank SMS and notifications on the phone, sorts spending into categories, monthly budget and tax overview. All data stays on the phone, encrypted.

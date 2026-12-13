@@ -103,6 +103,32 @@ data class Goal(
     val purpose: String = "other",
 )
 
+enum class AssetType { MUTUAL_FUND, EQUITY, ETF, BOND, OTHER }
+
+/** One line of a CAS: a mutual fund scheme or a security in a demat account. */
+data class Holding(
+    val isin: String,
+    val name: String,
+    val type: AssetType,
+    val units: Double,
+    /** NAV or market price on the statement date, in rupees. */
+    val price: Double,
+    val valuePaise: Long,
+    /** Cost (mutual funds: "cumulative amount invested"), when the statement gives it. */
+    val investedPaise: Long? = null,
+)
+
+/** Holdings from the latest consolidated account statement (CDSL, NSDL, CAMS or KFintech). */
+data class Portfolio(val asOf: Long, val source: String, val readAt: Long, val holdings: List<Holding>) {
+    val totalPaise: Long get() = holdings.sumOf { it.valuePaise }
+    /** Cost of the holdings that report one; null when none do. */
+    val investedPaise: Long? get() = holdings.mapNotNull { it.investedPaise }.takeIf { it.isNotEmpty() }?.sum()
+    /** Value of the holdings that have a cost, to compare like with like. */
+    val valueWithCostPaise: Long get() = holdings.filter { it.investedPaise != null }.sumOf { it.valuePaise }
+}
+
+data class PortfolioPoint(val asOf: Long, val valuePaise: Long, val investedPaise: Long?)
+
 data class GoalPurpose(val id: String, val label: String, val defaultName: String)
 
 /** What people save for. Used to name goals and to suggest which payments belong to which goal. */
@@ -179,6 +205,10 @@ data class Settings(
     val salaryRule: SalaryRule = SalaryRule.AUTO,
     /** Regular payments the person said are not a goal. */
     val dismissedGoalKeys: List<String> = emptyList(),
+    /** Gmail message ids of CAS statements already read, so they are not downloaded again. */
+    val casReadIds: List<String> = emptyList(),
+    /** Last app version whose release notes the person has seen. */
+    val seenVersion: String = "",
 )
 
 data class TaxProfile(
@@ -216,6 +246,9 @@ data class LedgerState(
     val suspiciousMessageTimes: List<Long> = emptyList(),
     /** Categories the person added. Registered with [Categories] whenever the state loads or changes. */
     val customCategories: List<Category> = emptyList(),
+    val portfolio: Portfolio? = null,
+    /** One point per statement, for the value-over-time chart. */
+    val portfolioHistory: List<PortfolioPoint> = emptyList(),
 ) {
     fun txn(id: String): Txn? = txns.firstOrNull { it.id == id }
     fun account(id: String?): Account? = accounts.firstOrNull { it.id == id }

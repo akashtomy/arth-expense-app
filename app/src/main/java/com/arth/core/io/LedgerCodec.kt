@@ -18,6 +18,10 @@ import com.arth.core.LedgerState
 import com.arth.core.PlanStyle
 import com.arth.core.EmailAccount
 import com.arth.core.SalaryRule
+import com.arth.core.AssetType
+import com.arth.core.Holding
+import com.arth.core.Portfolio
+import com.arth.core.PortfolioPoint
 import com.arth.core.Settings
 import com.arth.core.Severity
 import com.arth.core.Source
@@ -56,6 +60,7 @@ object LedgerCodec {
                     "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
                     "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt,
                     "salaryRule" to it.salaryRule.name, "noGoal" to it.dismissedGoalKeys,
+                    "casIds" to it.casReadIds, "seenVer" to it.seenVersion,
                     "email" to it.emailAccounts.map { a ->
                         mapOf("addr" to a.email, "added" to a.addedAt, "sync" to a.lastSyncAt, "reconnect" to a.needsReconnect,
                             "err" to a.lastError, "read" to a.emailsRead)
@@ -68,8 +73,15 @@ object LedgerCodec {
                     "hli" to it.homeLoanInterestPaise, "pt" to it.professionalTaxPaise, "other" to it.otherIncomePaise, "tds" to it.tdsPaise)
             },
             "suspicious" to s.suspiciousMessageTimes,
+            "portfolio" to s.portfolio?.let { pf ->
+                mapOf("asOf" to pf.asOf, "src" to pf.source, "read" to pf.readAt, "h" to pf.holdings.map {
+                    mapOf("isin" to it.isin, "name" to it.name, "type" to it.type.name, "units" to it.units.toString(), "price" to it.price.toString(),
+                        "value" to it.valuePaise, "cost" to it.investedPaise)
+                })
+            },
+            "pfHist" to s.portfolioHistory.map { mapOf("at" to it.asOf, "v" to it.valuePaise, "c" to it.investedPaise) },
             "customCats" to s.customCategories.map {
-                mapOf("id" to it.id, "name" to it.name, "group" to it.group.name, "fixed" to it.fixed, "color" to it.colorArgb)
+                mapOf("id" to it.id, "name" to it.name, "group" to it.group.name, "fixed" to it.fixed, "color" to it.colorArgb, "icon" to it.icon)
             },
         )
     )
@@ -123,6 +135,8 @@ object LedgerCodec {
                 lastScanAt = settings.l("lastScan"), lastSummaryAt = settings.l("lastSummary"),
                 salaryRule = enumOr(settings["salaryRule"], SalaryRule.AUTO),
                 dismissedGoalKeys = ((settings["noGoal"] as? List<Any?>) ?: emptyList()).mapNotNull { it as? String },
+                casReadIds = ((settings["casIds"] as? List<Any?>) ?: emptyList()).mapNotNull { it as? String },
+                seenVersion = (settings["seenVer"] as? String) ?: "",
                 emailAccounts = ((settings["email"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                     EmailAccount(it.s("addr"), it.l("added"), it.l("sync"), it.b("reconnect"), it["err"] as String?, it.l("read"))
                 },
@@ -136,8 +150,15 @@ object LedgerCodec {
                 otherIncomePaise = tax.l("other"), tdsPaise = tax.l("tds"),
             ),
             suspiciousMessageTimes = ((root["suspicious"] as? List<Any?>) ?: emptyList()).mapNotNull { (it as? Number)?.toLong() },
+            portfolio = (root["portfolio"] as? Map<String, Any?>)?.let { pf ->
+                Portfolio(pf.l("asOf"), pf.s("src"), pf.l("read"), ((pf["h"] as? List<Map<String, Any?>>) ?: emptyList()).map {
+                    Holding(it.s("isin"), it.s("name"), enumOr(it["type"], AssetType.OTHER), it.s("units").toDoubleOrNull() ?: 0.0,
+                        it.s("price").toDoubleOrNull() ?: 0.0, it.l("value"), it.ln("cost"))
+                })
+            },
+            portfolioHistory = list("pfHist").map { PortfolioPoint(it.l("at"), it.l("v"), it.ln("c")) },
             customCategories = list("customCats").map {
-                Category(it.s("id"), it.s("name"), enumOr(it["group"], CategoryGroup.WANT), it.b("fixed"), (it["color"] as? Number)?.toLong(), custom = true)
+                Category(it.s("id"), it.s("name"), enumOr(it["group"], CategoryGroup.WANT), it.b("fixed"), (it["color"] as? Number)?.toLong(), custom = true, icon = it["icon"] as? String)
             }.also { Categories.register(it) },
         )
     }

@@ -71,7 +71,7 @@ object CategoryPalette {
 fun categoryColor(id: String?): Color = CategoryPalette.color(id)
 fun categoryTint(id: String?): Color = CategoryPalette.tint(id)
 
-/** Colour-coded category label: dot in the category colour, name in ink on a pale tint. */
+/** Category label: its icon and name in ink on a pale tint of the category colour (a border when selected). */
 @Composable
 fun CategoryTag(categoryId: String, modifier: Modifier = Modifier, selected: Boolean = false, small: Boolean = false, onClick: (() -> Unit)? = null) {
     val c = categoryColor(categoryId)
@@ -82,7 +82,7 @@ fun CategoryTag(categoryId: String, modifier: Modifier = Modifier, selected: Boo
         m.padding(horizontal = if (small) 8.dp else 10.dp, vertical = if (small) 3.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(if (small) 7.dp else 9.dp).clip(CircleShape).background(c))
+        Text(Categories.icon(categoryId), fontSize = if (small) 11.sp else 14.sp)
         Text(Categories.name(categoryId), fontSize = if (small) 11.sp else 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = C.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

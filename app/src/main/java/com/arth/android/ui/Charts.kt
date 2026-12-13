@@ -125,7 +125,7 @@ fun DonutWithLegend(shares: List<Overview.Share>, totalPaise: Long, name: (Strin
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(categoryColor(s.categoryId)))
-                    Text(name(s.categoryId), style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 1)
+                    Text((s.categoryId?.let { com.arth.core.Categories.icon(it) + " " } ?: "") + name(s.categoryId), style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 1)
                     Text("${s.pct}%", style = Body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
                 }
             }

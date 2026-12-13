@@ -212,9 +212,9 @@ fun CategoryChooserDialog(t: Txn, repo: Repository, onDismiss: () -> Unit, onPic
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
     )
-    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color ->
+    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color, icon ->
         var newId = ""
-        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color); newId = id; s2 }
+        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color, icon); newId = id; s2 }
         creating = false
         if (newId.isNotEmpty()) onPick(newId, always)
     }

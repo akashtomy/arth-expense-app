@@ -12,8 +12,8 @@ android {
         applicationId = "com.arth.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.6.0"
+        versionCode = 10
+        versionName = "0.7.0"
     }
 
     // One fixed test key, so every GitHub build installs as an update over the previous one.
@@ -82,6 +82,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Gmail sign-in (read-only bank emails), in both builds.
     implementation("com.google.android.gms:play-services-auth:21.2.0")
+    // Opens the password-protected CAS PDF (CDSL/NSDL/CAMS) on the phone and extracts its text.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     testImplementation("junit:junit:4.13.2")
 }

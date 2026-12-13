@@ -166,9 +166,9 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
             Text("Delete this entry", color = C.muted)
         }
     }
-    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color ->
+    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color, icon ->
         var newId = ""
-        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color); newId = id; s2 }
+        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color, icon); newId = id; s2 }
         if (newId.isNotEmpty()) category = newId
         creating = false
     }

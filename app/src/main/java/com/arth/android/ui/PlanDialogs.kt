@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.arth.core.Account
 import com.arth.core.AccountType
 import com.arth.core.CategoryGroup
@@ -53,10 +54,11 @@ fun accountLabel(a: Account) = if (a.last4.isBlank()) "${a.institution} ${accoun
 /** A new category of the person's own: name, need or want, and a colour. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NewCategoryDialog(onDismiss: () -> Unit, onSave: (name: String, group: CategoryGroup, colorArgb: Long) -> Unit) {
+fun NewCategoryDialog(onDismiss: () -> Unit, onSave: (name: String, group: CategoryGroup, colorArgb: Long, icon: String) -> Unit) {
     var name by remember { mutableStateOf("") }
     var group by remember { mutableStateOf(CategoryGroup.WANT) }
     var color by remember { mutableStateOf(CategoryPalette.choices[0]) }
+    var icon by remember { mutableStateOf(com.arth.core.Categories.iconChoices[0]) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New category") },
@@ -68,6 +70,16 @@ fun NewCategoryDialog(onDismiss: () -> Unit, onSave: (name: String, group: Categ
                     Row(Modifier.fillMaxWidth().clickable { group = g }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(group == g, { group = g }, colors = RadioButtonDefaults.colors(selectedColor = C.green))
                         Text(label, style = Body)
+                    }
+                }
+                Text("Icon", style = Small.copy(fontWeight = FontWeight.SemiBold))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.arth.core.Categories.iconChoices.forEach { e ->
+                        Box(
+                            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(if (e == icon) C.greenTint else C.divider)
+                                .border(2.dp, if (e == icon) C.green else Color.Transparent, RoundedCornerShape(10.dp)).clickable { icon = e },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(e, fontSize = 18.sp) }
                     }
                 }
                 Text("Colour", style = Small.copy(fontWeight = FontWeight.SemiBold))
@@ -83,7 +95,7 @@ fun NewCategoryDialog(onDismiss: () -> Unit, onSave: (name: String, group: Categ
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name, group, color.toArgb().toLong() and 0xFFFFFFFFL) }, enabled = name.isNotBlank()) { Text("Create", color = C.green) }
+            TextButton(onClick = { onSave(name, group, color.toArgb().toLong() and 0xFFFFFFFFL, icon) }, enabled = name.isNotBlank()) { Text("Create", color = C.green) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
     )

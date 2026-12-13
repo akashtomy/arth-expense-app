@@ -155,8 +155,9 @@ fun SectionTitle(text: String, trailing: String? = null) {
 @Composable
 fun CategoryDot(categoryId: String) {
     val c = categoryColor(categoryId)
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(categoryTint(categoryId)), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(12.dp).clip(CircleShape).background(c))
+    Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(categoryTint(categoryId)), contentAlignment = Alignment.Center) {
+        Text(Categories.icon(categoryId), fontSize = 18.sp)
+        Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(7.dp).clip(CircleShape).background(c))
     }
 }
 

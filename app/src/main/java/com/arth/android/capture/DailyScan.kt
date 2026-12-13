@@ -62,12 +62,25 @@ class DailyScanWorker(context: Context, params: WorkerParameters) : CoroutineWor
             }
         } else emptyList()
 
+        // 2b. A new consolidated account statement (CAS), if the PAN is saved. Monthly, so usually nothing to do.
+        var casLine: String? = null
+        if (settings.emailAccounts.isNotEmpty() && com.arth.android.invest.CasSecrets.load(applicationContext).hasAny) {
+            val before = repo.state.value.portfolio?.asOf
+            try {
+                com.arth.android.invest.CasImport.fromGmail(applicationContext, repo, max = 2)
+            } catch (_: Exception) {
+            }
+            val after = repo.state.value.portfolio
+            if (after != null && after.asOf != before) casLine = "New investment statement: ${com.arth.core.Money.format(after.totalPaise)} as on ${Time.day(after.asOf)}"
+        }
+
         // 3. Summary of what was captured since the last summary.
         val s = repo.state.value
         val summarySince = if (s.settings.lastSummaryAt > 0) s.settings.lastSummaryAt else now - Time.DAY
         var digest = DailyDigest.build(s, summarySince, now)
         val reconnect = mail.filter { it.needsReconnect }.map { it.email }
         if (reconnect.isNotEmpty()) digest = digest.copy(lines = digest.lines + "Gmail needs reconnecting: ${reconnect.joinToString()}")
+        casLine?.let { digest = digest.copy(lines = digest.lines + it) }
         if (settings.dailySummary) post(applicationContext, digest, openReview = s.txns.any { it.status == com.arth.core.TxnStatus.NEEDS_REVIEW && it.occurredAt > summarySince })
 
         repo.update { it.copy(settings = it.settings.copy(lastScanAt = now, lastSummaryAt = now)) }

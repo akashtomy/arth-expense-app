@@ -52,6 +52,8 @@ sealed interface Screen {
     data object Payments : Screen
     data class Txn(val id: String) : Screen
     data object BudgetSuggest : Screen
+    data object Investments : Screen
+    data object WhatsNew : Screen
 }
 
 /** What the Payments tab shows, besides the month (shared with Home). */
@@ -158,6 +160,8 @@ fun AppRoot(repo: Repository, resumeTick: Int, pendingAlertId: MutableState<Stri
                 Screen.Payments -> PaymentsScreen(repo, state, nav)
                 is Screen.Txn -> TxnDetailScreen(repo, state, nav, s.id)
                 Screen.BudgetSuggest -> BudgetSuggestScreen(repo, state, nav)
+                Screen.Investments -> InvestmentsScreen(repo, state, nav)
+                Screen.WhatsNew -> WhatsNewScreen(repo, state, nav)
             }
         }
     }

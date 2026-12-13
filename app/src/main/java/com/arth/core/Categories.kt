@@ -8,6 +8,8 @@ data class Category(
     /** Colour picked for a custom category (ARGB); built-in ones use the app palette. */
     val colorArgb: Long? = null,
     val custom: Boolean = false,
+    /** Emoji shown with a custom category; built-in ones use [Categories.icon]. */
+    val icon: String? = null,
 )
 
 object Categories {
@@ -48,6 +50,21 @@ object Categories {
     fun register(list: List<Category>) { custom = list.associateBy { it.id } }
 
     val all: List<Category> get() = builtIn + custom.values
+
+    private val icons = mapOf(
+        "salary" to "💼", "income_other" to "💰", "refund" to "↩️", "meal_allowance" to "🍱",
+        "rent" to "🏠", "emi" to "🏦", "bills" to "💡", "insurance" to "🛡️", "education" to "🎓",
+        "groceries" to "🛒", "transport" to "🚕", "fuel" to "⛽", "household" to "🧹", "health" to "💊",
+        "dining" to "🍽️", "shopping" to "🛍️", "entertainment" to "🎬", "subscriptions" to "📺", "travel" to "✈️",
+        "family" to "👪", "cash" to "💵", "fees" to "🧾", "other" to "📦",
+        "investments" to "📈", "savings_transfer" to "🔁", "card_payment" to "💳",
+    )
+
+    /** Emojis offered when the person creates a category. */
+    val iconChoices = listOf("🐾", "🏋️", "🎮", "👶", "🎁", "💇", "🚗", "🏍️", "📚", "☕", "🍺", "🧘", "🏥", "🐶", "🌱", "🎵", "📱", "🧺", "🛠️", "⭐")
+
+    /** The category's icon, so it is recognised at a glance. */
+    fun icon(id: String): String = icons[id] ?: get(id).icon ?: "🏷️"
     fun exists(id: String): Boolean = id in byId || id in custom
     fun get(id: String): Category = byId[id] ?: custom[id] ?: byId.getValue("other")
     fun name(id: String): String = get(id).name

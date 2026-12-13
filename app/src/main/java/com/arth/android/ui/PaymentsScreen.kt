@@ -194,7 +194,7 @@ private fun CategoryFilterChip(c: TxnQuery.CategoryCount, selected: Boolean, onC
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+            Text(Categories.icon(c.categoryId), fontSize = 14.sp)
             Text(Categories.name(c.categoryId), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = C.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("${Money.format(c.paise)} · ${c.count}", fontSize = 11.sp, color = C.muted)

@@ -36,6 +36,51 @@ object Gmail {
 
     fun profileUrl(): String = "$BASE/profile"
 
+    /** Senders of consolidated account statements (CAS): the depositories and the mutual fund registrars. */
+    val casSenders = listOf("cdslstatement.com", "cdslindia.com", "nsdl.co.in", "nsdl.com", "camsonline.com", "kfintech.com", "karvy.com")
+
+    /** CAS emails with a PDF attached, newest first in Gmail's results. */
+    fun casQuery(afterMs: Long): String =
+        "from:(${casSenders.joinToString(" OR ")}) has:attachment filename:pdf after:${afterMs / 1000} " +
+            "(subject:(\"consolidated account statement\") OR subject:CAS)"
+
+    data class Attachment(val filename: String, val mimeType: String, val attachmentId: String?, val inlineData: String?)
+
+    /** PDF attachments of a message (format=full JSON). */
+    @Suppress("UNCHECKED_CAST")
+    fun pdfAttachments(json: String): List<Attachment> {
+        val root = Json.decode(json) as? Map<String, Any?> ?: return emptyList()
+        val out = ArrayList<Attachment>()
+        fun walk(part: Map<String, Any?>, depth: Int) {
+            if (depth > 8) return
+            val name = part["filename"] as? String ?: ""
+            val mime = (part["mimeType"] as? String ?: "").lowercase()
+            val body = part["body"] as? Map<String, Any?>
+            if (name.isNotEmpty() && (name.lowercase().endsWith(".pdf") || mime == "application/pdf")) {
+                out += Attachment(name, mime, body?.get("attachmentId") as? String, body?.get("data") as? String)
+            }
+            for (c in (part["parts"] as? List<Any?>) ?: emptyList()) (c as? Map<String, Any?>)?.let { walk(it, depth + 1) }
+        }
+        (root["payload"] as? Map<String, Any?>)?.let { walk(it, 0) }
+        return out
+    }
+
+    fun attachmentUrl(messageId: String, attachmentId: String): String =
+        "$BASE/messages/${encode(messageId)}/attachments/${encode(attachmentId)}"
+
+    /** Bytes of an attachment from the attachments endpoint ({"size":..,"data":"base64url"}). */
+    @Suppress("UNCHECKED_CAST")
+    fun attachmentBytes(json: String): ByteArray? {
+        val data = (Json.decode(json) as? Map<String, Any?>)?.get("data") as? String ?: return null
+        return decodeBytes(data)
+    }
+
+    fun decodeBytes(data: String): ByteArray? = try {
+        Base64.getUrlDecoder().decode(data.trim().replace("=", ""))
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
     /** The only requests the app may make: HTTPS GETs to the Gmail API. Checked before every call. */
     fun isAllowedUrl(url: String): Boolean = try {
         val u = java.net.URI(url)

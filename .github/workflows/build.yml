@@ -40,14 +40,35 @@ jobs:
           name: test-report
           path: app/build/reports/tests/
 
+      - name: Release notes from CHANGELOG.md
+        if: github.ref == 'refs/heads/main'
+        id: notes
+        run: |
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          awk -v v="$VERSION" '
+            /^## / { split(substr($0, 4), h, " · "); inside = (h[1] == v); next }
+            inside { print }
+          ' app/src/main/assets/CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "CHANGELOG.md has no section for $VERSION" >&2; exit 1; fi
+          {
+            echo
+            echo "---"
+            echo "### Install"
+            echo "- **arth-full.apk**: reads bank SMS, notifications and Gmail. Install from a computer with \`adb install -r arth-full.apk\`, or from the phone with Play Protect turned off."
+            echo "- **arth-lite.apk**: installs from a browser. Reads bank emails from Gmail; no SMS or notification access."
+            echo "- Full and Lite are the same app on the phone: keep only one. Updating keeps your data."
+            echo
+            echo "All release notes are also in the app: Privacy and settings → What's new."
+          } >> notes.md
+          cat notes.md
+
       - name: Publish a pre-release with the APK (direct download on a phone)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: test-build-${{ github.run_number }}
-          name: Arth test build ${{ github.run_number }}
+          name: Arth ${{ steps.notes.outputs.version }} (test build ${{ github.run_number }})
           prerelease: true
-          body: |
-            arth-lite.apk: installs from a browser. Reads bank emails from Gmail; no SMS or notification access.
-            arth-full.apk: automatic capture; install from a computer with `adb install arth-full.apk` (Play Protect blocks it from a browser).
+          body_path: notes.md
           files: out/*.apk

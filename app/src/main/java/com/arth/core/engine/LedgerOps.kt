@@ -78,11 +78,11 @@ object LedgerOps {
         state.copy(settings = state.settings.copy(salaryPaise = paise.coerceAtLeast(0)))
 
     /** A category of the person's own, e.g. "Pet care" or "Gym". Returns the new state and the category's id. */
-    fun addCategory(state: LedgerState, name: String, group: CategoryGroup, colorArgb: Long?): Pair<LedgerState, String> {
+    fun addCategory(state: LedgerState, name: String, group: CategoryGroup, colorArgb: Long?, icon: String? = null): Pair<LedgerState, String> {
         val clean = name.trim().replace(Regex("\\s+"), " ").take(30)
         Categories.all.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return state to it.id }
         val id = Categories.newId(clean, state.customCategories.map { it.id }.toSet())
-        val cat = Category(id, clean, group, fixed = false, colorArgb = colorArgb, custom = true)
+        val cat = Category(id, clean, group, fixed = false, colorArgb = colorArgb, custom = true, icon = icon)
         val list = state.customCategories + cat
         Categories.register(list)
         return state.copy(customCategories = list) to id
@@ -144,6 +144,9 @@ object LedgerOps {
 
     fun setSalaryRule(state: LedgerState, rule: com.arth.core.SalaryRule): LedgerState =
         state.copy(settings = state.settings.copy(salaryRule = rule))
+
+    fun markSeen(state: LedgerState, version: String): LedgerState =
+        state.copy(settings = state.settings.copy(seenVersion = version))
 
     fun upsertGoal(state: LedgerState, goal: Goal): LedgerState =
         state.copy(goals = state.goals.filterNot { it.id == goal.id } + goal)

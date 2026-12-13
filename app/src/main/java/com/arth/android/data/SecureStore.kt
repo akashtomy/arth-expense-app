@@ -14,8 +14,8 @@ import javax.crypto.spec.GCMParameterSpec
  * The ledger file, encrypted with AES-256-GCM. The key lives in the Android Keystore (hardware-backed where
  * the phone supports it) and never leaves it, so a copy of the file alone is unreadable.
  */
-class SecureStore(context: Context) {
-    private val file = File(context.filesDir, "ledger.bin")
+class SecureStore(context: Context, name: String = "ledger.bin") {
+    private val file = File(context.filesDir, name)
 
     private fun keyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
 

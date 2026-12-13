@@ -358,9 +358,9 @@ private fun AddEnvelopeDialog(state: LedgerState, repo: Repository, onDismiss: (
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
     )
-    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color ->
+    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color, icon ->
         var newId: String? = null
-        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color); newId = id; s2 }
+        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color, icon); newId = id; s2 }
         cat = newId
         creating = false
     }

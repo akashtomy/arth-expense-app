@@ -71,6 +71,13 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val spentFilter = PaymentFilter(kind = TxnQuery.Kind.SPENT)
 
     Box(Modifier.fillMaxSize()) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val unseenNotes = androidx.compose.runtime.remember(state.settings.seenVersion) { ReleaseNotes.unseen(ctx, state) }
+        // A first install starts with the notes already seen.
+        androidx.compose.runtime.LaunchedEffect(state.settings.onboarded) {
+            if (state.settings.onboarded && state.settings.seenVersion.isEmpty())
+                repo.update { com.arth.core.engine.LedgerOps.markSeen(it, com.arth.app.BuildConfig.VERSION_NAME) }
+        }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
@@ -80,6 +87,19 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             item {
                 MonthSwitcher(nav, sub = if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month") {
                     IconButton(onClick = { nav.go(Screen.Privacy) }) { Icon(Icons.Filled.Lock, "Privacy and settings", tint = C.muted) }
+                }
+            }
+
+            // Once after an update: what changed.
+            if (unseenNotes.isNotEmpty()) item {
+                Panel(color = C.greenTint, borderColor = C.greenTint, onClick = { nav.go(Screen.WhatsNew) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("✨ Updated to ${unseenNotes.first().version}", style = Label)
+                            Text(unseenNotes.first().groups.firstOrNull()?.items?.take(2)?.joinToString(" · ") { it.substringBefore(':').take(60) } ?: "See what's new", style = Small, maxLines = 2)
+                        }
+                        Text("See what's new", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+                    }
                 }
             }
 
@@ -159,6 +179,23 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             }
             if (o.isCurrentMonth && o.balances.isEmpty()) item {
                 Panel { MealCardRows(o, nav, month) { addCard = true } }
+            }
+
+            // Investments from the CAS statement.
+            if (o.isCurrentMonth) item {
+                val pf = state.portfolio
+                Panel(onClick = { nav.go(Screen.Investments) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("📈 INVESTMENTS", style = Small.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp))
+                            if (pf != null) {
+                                Text(Money.format(pf.totalPaise), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = C.ink)
+                                Text("Stocks, ETFs and funds · as on ${Time.day(pf.asOf)}", style = Small)
+                            } else Text("See all your stocks and mutual funds from your monthly CAS statement", style = Body.copy(fontSize = 13.sp))
+                        }
+                        Text(if (pf != null) "Open" else "Set up", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+                    }
+                }
             }
 
             if (!o.hasData) item {
