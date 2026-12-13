@@ -48,7 +48,7 @@ fun accountTypeName(t: AccountType) = when (t) {
     AccountType.UNKNOWN -> "Account"
 }
 
-fun accountLabel(a: Account) = "${a.institution} ••${a.last4}"
+fun accountLabel(a: Account) = if (a.last4.isBlank()) "${a.institution} ${accountTypeName(a.type).lowercase()}" else "${a.institution} ••${a.last4}"
 
 /** A new category of the person's own: name, need or want, and a colour. */
 @OptIn(ExperimentalLayoutApi::class)

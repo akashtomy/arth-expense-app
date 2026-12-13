@@ -12,8 +12,8 @@ android {
         applicationId = "com.arth.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.5.1"
     }
 
     // One fixed test key, so every GitHub build installs as an update over the previous one.

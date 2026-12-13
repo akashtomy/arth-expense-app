@@ -279,7 +279,7 @@ fun AccountsScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 state.accounts.forEach { a ->
                     Row(Modifier.fillMaxWidth().clickable { mine[a.id] = !(mine[a.id] ?: true) }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${a.institution} ••${a.last4}", style = Label)
+                            Text(accountLabel(a), style = Label)
                             Text(if (a.type.name == "CREDIT_CARD") "Card" else "Bank account", style = Small)
                         }
                         Checkbox(mine[a.id] ?: true, { mine[a.id] = it }, colors = CheckboxDefaults.colors(checkedColor = C.green))

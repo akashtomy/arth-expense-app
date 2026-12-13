@@ -144,7 +144,7 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                         HorizontalDivider(color = C.divider)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("${b.account.institution} ••${b.account.last4}", style = Body)
+                                Text(accountLabel(b.account), style = Body)
                                 Text(
                                     if (b.movesSince == 0) "Bank balance on ${Time.day(b.reportedAt)}"
                                     else "Estimated: ${Time.day(b.reportedAt)} balance + ${b.movesSince} payment${if (b.movesSince == 1) "" else "s"} since",
@@ -344,7 +344,7 @@ private fun MealCardRows(o: Overview, nav: Nav, month: java.time.YearMonth, onAd
         HorizontalDivider(color = C.divider)
         Row(Modifier.fillMaxWidth().clickable { nav.payments(month, PaymentFilter(text = b.account.institution)) }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${b.account.institution} meal card ••${b.account.last4}", style = Body)
+                Text(if (b.account.last4.isBlank()) "${b.account.institution} meal wallet" else "${b.account.institution} meal card ••${b.account.last4}", style = Body)
                 Text("Food only · not part of the balance above", style = Small)
             }
             Text(Money.format(b.estimatedPaise), style = Body.copy(fontWeight = FontWeight.SemiBold, color = categoryColor("meal_allowance")))

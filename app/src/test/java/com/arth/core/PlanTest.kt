@@ -43,6 +43,32 @@ class PlanTest {
         assertEquals(396000L, o.mealCards.single().estimatedPaise)
     }
 
+    @Test fun realPluxeeTopUpWithoutCardNumber() {
+        // The user's own message (13 Dec 2026): no card number, balance at the end.
+        val top = "Your Pluxee Card has been successfully credited with Rs.8800 towards  Meal Wallet on Fri Dec 11 2026 01:19:49. Your current Meal Wallet balance is Rs.14372.46."
+        var r = ingest(LedgerState(), "VM-PLUXEE-S", top, at(12, 11, 1))
+        val t = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals(880000L, t.amountPaise)
+        assertEquals("meal_allowance", t.categoryId)
+        assertEquals(TxnStatus.CONFIRMED, t.status)
+        assertEquals("Pluxee top-up", t.payee)
+        assertEquals(Channel.WALLET, t.channel)
+        val card = r.state.accounts.single()
+        assertEquals(AccountType.MEAL_CARD, card.type)
+        assertEquals(1437246L, card.lastBalancePaise)
+        // A spend later goes to the same meal card even without a card number (wording guessed from the top-up).
+        val spend = "Your Pluxee Card has been successfully debited with Rs.250 at ZOMATO towards Meal Wallet on Sat Dec 12 2026 13:05:10. Your current Meal Wallet balance is Rs.14122.46."
+        r = ingest(r.state, "VM-PLUXEE-S", spend, at(12, 12, 13))
+        val s2 = (r.outcome as Pipeline.Outcome.Added).txn
+        assertEquals("Zomato", s2.payee)
+        assertEquals("dining", s2.categoryId)
+        assertEquals(card.id, s2.accountId)
+        assertEquals(1, r.state.accounts.size)
+        assertEquals(1412246L, r.state.accounts.single().lastBalancePaise)
+        assertEquals(1412246L, Overview.mealBalances(r.state, at(12, 13)).single().estimatedPaise)
+        assertTrue(Overview.build(r.state, YearMonth.of(2026, 12), at(12, 13)).balances.isEmpty())
+    }
+
     @Test fun paymentsTabFiltersByMonthKindAndCategory() {
         var s = LedgerState()
         s = LedgerOps.addManual(s, 50000, Direction.DEBIT, "Swiggy", "dining", at(12, 3))

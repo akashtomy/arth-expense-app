@@ -45,7 +45,7 @@ object SmsParser {
     private val reference = Regex("(?i)(?:upi\\s*ref(?:erence)?(?:\\s*no)?|ref(?:erence)?\\s*(?:no|number|id)?|refno|rrn|utr(?:\\s*no)?|txn\\s*id|upi)[\\s:.#-]*(?:is[\\s:]*)?(\\d{10,16})")
 
     private val payeePatterns: List<Regex> = listOf(
-        Regex("(?i)\\bat\\s+([A-Za-z0-9&'.@ _*-]{2,40}?)(?=\\s+(?:on|via|using|for|txn|ref|avl|\\d)|[.;,]|$)"),
+        Regex("(?i)\\bat\\s+([A-Za-z0-9&'.@ _*-]{2,40}?)(?=\\s+(?:on|via|using|for|towards|txn|ref|avl|\\d)|[.;,]|$)"),
         Regex("(?i)\\bto\\s+(?:vpa\\s+)?([A-Za-z0-9&'.@ _-]{2,50}?)(?=\\s+(?:on|via|ref|upi|using|from|for|not|if|avl|\\d{2}[-/])|[.;,(]|$)"),
         Regex("(?i)\\btrf\\s+to\\s+([A-Za-z0-9&'. _-]{2,40}?)(?=\\s+(?:ref|refno|on|if)|[.;,]|$)"),
         Regex("(?i);\\s*([A-Za-z0-9&'. _-]{2,40}?)\\s+credited"),
@@ -69,7 +69,9 @@ object SmsParser {
         val last4 = (account.find(t) ?: maskedDigits.find(t))?.groupValues?.get(1)?.takeLast(4)
         val bal = balance.find(t)?.let { m -> if (limitPhrase.find(t)?.range?.first == m.range.first) null else Money.parseToPaise(m.groupValues[1]) }
 
+        val meal = mealCardHint.containsMatchIn(t) || institution == "Pluxee"
         val channel = when {
+            meal && t.contains("wallet", ignoreCase = true) -> Channel.WALLET
             upi != null || vpaMatch != null || t.contains("upi", ignoreCase = true) -> Channel.UPI
             ref?.length == 12 && !cardHint.containsMatchIn(t) && Regex("(?i)\\b(sent|trf|transferred)\\b").containsMatchIn(t) -> Channel.UPI
             t.contains("atm", ignoreCase = true) || t.contains("withdrawn", ignoreCase = true) -> Channel.ATM
@@ -84,7 +86,6 @@ object SmsParser {
         var payee = cleanPayee(upi?.groupValues?.get(2)) ?: cleanPayee(xfer?.groupValues?.get(2)) ?: findPayee(t, direction) ?: vpaMatch
         // "To rent.sharma@oksbi" can be cut at the first dot; the full UPI ID is the better name.
         if (vpaMatch != null && payee != null && vpaMatch.lowercase().startsWith(payee.lowercase())) payee = vpaMatch.lowercase()
-        val meal = mealCardHint.containsMatchIn(t) || institution == "Pluxee"
         val inst = institution ?: if (meal) "Pluxee" else guessInstitution(t)
 
         var confidence = 0.45

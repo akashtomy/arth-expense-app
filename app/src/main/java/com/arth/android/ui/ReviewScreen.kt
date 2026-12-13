@@ -80,7 +80,7 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
                 Text(if (t.direction == Direction.CREDIT) Money.format(t.amountPaise, sign = true) else Money.format(-t.amountPaise),
                     style = Big, color = if (t.direction == Direction.CREDIT) C.green else C.ink)
                 Text((if (t.direction == Direction.CREDIT) "From " else "Paid to ") + t.payee, style = Label, textAlign = TextAlign.Center)
-                Text(listOfNotNull(account?.let { "${it.institution} ••${it.last4}" }, t.channel.name, "${Time.day(t.occurredAt)}, ${Time.clock(t.occurredAt)}").joinToString(" · "), style = Small)
+                Text(listOfNotNull(account?.let { accountLabel(it) }, t.channel.name, "${Time.day(t.occurredAt)}, ${Time.clock(t.occurredAt)}").joinToString(" · "), style = Small)
                 t.reference?.let { Text("Ref $it", style = Small) }
             }
         }
@@ -91,7 +91,7 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
             Panel(color = C.greenTint, borderColor = C.greenTint) {
                 Text(if (t.categoryId == "card_payment") "Card bill payment" else "Transfer between your accounts", style = Label)
                 Text(
-                    "${from?.let { "${it.institution} ••${it.last4}" } ?: "Your account"} → ${to?.let { "${it.institution} ••${it.last4}" } ?: "your account"}. " +
+                    "${from?.let { accountLabel(it) } ?: "Your account"} → ${to?.let { accountLabel(it) } ?: "your account"}. " +
                         "Both legs are linked, so this is not counted as spending or income.",
                     style = Body.copy(fontSize = 13.sp),
                 )

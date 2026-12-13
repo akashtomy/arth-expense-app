@@ -143,7 +143,10 @@ object Pipeline {
         // 2. Account: find or create from institution + last 4 digits.
         var accounts = state.accounts
         var account = accountFor(state, p)
-        if (account == null && p.accountLast4 != null) {
+        if (account == null && p.mealCard) {
+            account = Account(id = idGen(), institution = p.institution ?: "Pluxee", type = AccountType.MEAL_CARD, last4 = p.accountLast4 ?: "")
+            accounts = accounts + account
+        } else if (account == null && p.accountLast4 != null) {
             account = Account(
                 id = idGen(),
                 institution = p.institution ?: "Bank",
@@ -163,7 +166,12 @@ object Pipeline {
         }
 
         // 3. Categorise.
-        val payee = p.payee ?: p.vpa ?: if (p.direction == com.arth.core.Direction.CREDIT) "Money received" else "Payment"
+        val payee = p.payee ?: p.vpa ?: when {
+            p.mealCard && p.direction == com.arth.core.Direction.CREDIT -> "${p.institution ?: "Meal card"} top-up"
+            p.mealCard -> "${p.institution ?: "Meal card"} payment"
+            p.direction == com.arth.core.Direction.CREDIT -> "Money received"
+            else -> "Payment"
+        }
         val key = (p.vpa ?: payee).lowercase().trim()
         var cat = Categorizer.categorize(state, p.direction, p.channel, payee, p.vpa, key, e.text, p.amountPaise)
         // Money arriving on a credit card is a bill payment (or a refund), never income.
@@ -177,7 +185,8 @@ object Pipeline {
             } else if (cat.categoryId in setOf("dining", "groceries") || state.rules.any { it.counterpartyKey == key }) cat
             else Categorizer.Result("dining", false, "Paid with your meal card")
         }
-        val sure = cat.sure && p.confidence >= AUTO_CONFIRM_CONFIDENCE
+        // A meal card top-up with its balance is unambiguous even without a card number or payee.
+        val sure = cat.sure && (p.confidence >= AUTO_CONFIRM_CONFIDENCE || (p.mealCard && cat.categoryId == "meal_allowance"))
         val retentionMs = state.settings.rawRetentionDays * Time.DAY
 
         val txn = Txn(
@@ -226,6 +235,11 @@ object Pipeline {
     }
 
     private fun accountFor(state: LedgerState, p: ParsedTxn): Account? {
+        // Pluxee SMS often name no card number: use the meal card Arth already knows.
+        if (p.mealCard && p.accountLast4 == null) {
+            val meal = state.accounts.filter { it.type == AccountType.MEAL_CARD }
+            return meal.firstOrNull { it.institution == p.institution } ?: meal.firstOrNull()
+        }
         val last4 = p.accountLast4 ?: return null
         return state.accounts.firstOrNull { it.last4 == last4 && (p.institution == null || it.institution == p.institution) }
             ?: state.accounts.firstOrNull { it.last4 == last4 }
