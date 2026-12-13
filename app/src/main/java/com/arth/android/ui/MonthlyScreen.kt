@@ -256,7 +256,7 @@ fun MonthlyScreen(repo: Repository, state: LedgerState, nav: Nav, monthKey: Stri
         SectionTitle("Biggest payments")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
             r.biggest.forEachIndexed { i, t ->
-                TxnRow(t) { nav.go(Screen.Review(t.id)) }
+                TxnRow(t) { nav.go(Screen.Txn(t.id)) }
                 if (i < r.biggest.lastIndex) HorizontalDivider(color = C.divider)
             }
         }

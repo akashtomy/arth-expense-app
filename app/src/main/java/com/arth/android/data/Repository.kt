@@ -42,6 +42,7 @@ class Repository(private val store: SecureStore) {
 
     fun update(f: (LedgerState) -> LedgerState) {
         synchronized(lock) { _state.value = f(_state.value) }
+        com.arth.core.Categories.register(_state.value.customCategories)
         scheduleSave()
     }
 

@@ -6,7 +6,8 @@ enum class Direction { DEBIT, CREDIT }
 enum class Channel { UPI, CARD, IMPS, NEFT, RTGS, ATM, NETBANKING, WALLET, CASH, OTHER }
 enum class Source { SMS, NOTIFICATION, STATEMENT, MANUAL, SAMPLE, EMAIL }
 enum class TxnStatus { CONFIRMED, NEEDS_REVIEW }
-enum class AccountType { SAVINGS, CREDIT_CARD, WALLET, UNKNOWN }
+/** MEAL_CARD: Pluxee (Sodexo) or similar employer meal card; its balance is food-only money, kept apart from cash. */
+enum class AccountType { SAVINGS, CREDIT_CARD, WALLET, MEAL_CARD, UNKNOWN }
 enum class CategoryGroup { NEED, WANT, SAVING, INCOME, TRANSFER }
 enum class TaxTag { NONE, RENT, SEC80C, SEC80D, NPS_80CCD1B, HOME_LOAN_INTEREST }
 enum class Severity { LOW, MEDIUM, HIGH }
@@ -41,6 +42,8 @@ data class ParsedTxn(
     val foreign: Boolean = false,
     /** The account is a credit card (named as one, or the issuer only issues cards), even when paid by UPI. */
     val cardAccount: Boolean = false,
+    /** Pluxee / Sodexo meal card. */
+    val mealCard: Boolean = false,
 )
 
 data class Account(
@@ -162,6 +165,8 @@ data class LedgerState(
     val taxProfile: TaxProfile = TaxProfile(),
     /** Times of recent suspicious messages, used to link a payment that follows one. */
     val suspiciousMessageTimes: List<Long> = emptyList(),
+    /** Categories the person added. Registered with [Categories] whenever the state loads or changes. */
+    val customCategories: List<Category> = emptyList(),
 ) {
     fun txn(id: String): Txn? = txns.firstOrNull { it.id == id }
     fun account(id: String?): Account? = accounts.firstOrNull { it.id == id }

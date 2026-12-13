@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
@@ -22,6 +23,8 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,10 +49,33 @@ sealed interface Screen {
     /** Month as "2026-11". */
     data class Monthly(val month: String) : Screen
     data object Email : Screen
+    data object Payments : Screen
+    data class Txn(val id: String) : Screen
+    data object BudgetSuggest : Screen
 }
+
+/** What the Payments tab shows, besides the month (shared with Home). */
+data class PaymentFilter(
+    val kind: com.arth.core.engine.TxnQuery.Kind = com.arth.core.engine.TxnQuery.Kind.ALL,
+    val categories: Set<String> = emptySet(),
+    val text: String = "",
+)
 
 /** Everything a screen needs: current data, the repository, and navigation. */
 class Nav(private val stack: MutableList<Screen>) {
+    /** Month picked on Home or Payments; both screens follow it. */
+    var month by mutableStateOf(java.time.YearMonth.now())
+    var paymentFilter by mutableStateOf(PaymentFilter())
+    /** One-line message to show on the next screen (e.g. "3 budgets updated"). */
+    var flash by mutableStateOf<String?>(null)
+
+    /** Opens the Payments tab for a month with a filter. */
+    fun payments(month: java.time.YearMonth, filter: PaymentFilter = PaymentFilter()) {
+        this.month = month
+        paymentFilter = filter
+        replaceAll(Screen.Payments)
+    }
+
     val current: Screen get() = stack.last()
     fun go(s: Screen) { stack.add(s) }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
@@ -61,10 +87,10 @@ private data class Tab(val screen: Screen, val label: String, val icon: ImageVec
 
 private val tabs = listOf(
     Tab(Screen.Home, "Home", Icons.Filled.Home),
+    Tab(Screen.Payments, "Payments", Icons.Filled.List),
     Tab(Screen.Budget, "Budget", Icons.Filled.DateRange),
     Tab(Screen.Insights, "Insights", Icons.Filled.Star),
-    Tab(Screen.Tax, "Tax", Icons.Filled.List),
-    Tab(Screen.Privacy, "Privacy", Icons.Filled.Lock),
+    Tab(Screen.Tax, "Tax", Icons.Filled.Info),
 )
 
 @Composable
@@ -121,14 +147,17 @@ fun AppRoot(repo: Repository, resumeTick: Int, pendingAlertId: MutableState<Stri
                 Screen.Insights -> InsightsScreen(state, nav)
                 Screen.Tax -> TaxScreen(repo, state, nav)
                 Screen.Privacy -> PrivacyScreen(repo, state, nav, resumeTick)
-                is Screen.Review -> ReviewScreen(repo, state, nav, s.txnId)
+                is Screen.Review -> if (s.txnId == null) ReviewQueueScreen(repo, state, nav) else ReviewScreen(repo, state, nav, s.txnId)
                 is Screen.AlertDetail -> AlertScreen(repo, state, nav, s.id)
                 Screen.Alerts -> AlertsListScreen(state, nav)
-                Screen.AllTxns -> AllTxnsScreen(state, nav)
+                Screen.AllTxns -> PaymentsScreen(repo, state, nav)
                 Screen.TaxProfileEdit -> TaxProfileScreen(repo, state, nav)
                 is Screen.TestMessage -> TestMessageScreen(repo, nav, s.prefill)
                 is Screen.Monthly -> MonthlyScreen(repo, state, nav, s.month)
                 Screen.Email -> EmailScreen(repo, state, nav)
+                Screen.Payments -> PaymentsScreen(repo, state, nav)
+                is Screen.Txn -> TxnDetailScreen(repo, state, nav, s.id)
+                Screen.BudgetSuggest -> BudgetSuggestScreen(repo, state, nav)
             }
         }
     }

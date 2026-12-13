@@ -1,12 +1,21 @@
 package com.arth.core
 
-data class Category(val id: String, val name: String, val group: CategoryGroup, val fixed: Boolean = false)
+data class Category(
+    val id: String,
+    val name: String,
+    val group: CategoryGroup,
+    val fixed: Boolean = false,
+    /** Colour picked for a custom category (ARGB); built-in ones use the app palette. */
+    val colorArgb: Long? = null,
+    val custom: Boolean = false,
+)
 
 object Categories {
-    val all: List<Category> = listOf(
+    val builtIn: List<Category> = listOf(
         Category("salary", "Salary", CategoryGroup.INCOME),
         Category("income_other", "Other income", CategoryGroup.INCOME),
         Category("refund", "Refunds", CategoryGroup.INCOME),
+        Category("meal_allowance", "Meal card top-up", CategoryGroup.INCOME),
         Category("rent", "Rent", CategoryGroup.NEED, fixed = true),
         Category("emi", "Loan EMIs", CategoryGroup.NEED, fixed = true),
         Category("bills", "Bills and recharges", CategoryGroup.NEED, fixed = true),
@@ -31,13 +40,30 @@ object Categories {
         Category("card_payment", "Card bill payment", CategoryGroup.TRANSFER),
     )
 
-    private val byId = all.associateBy { it.id }
-    fun get(id: String): Category = byId[id] ?: byId.getValue("other")
+    private val byId = builtIn.associateBy { it.id }
+
+    @Volatile private var custom: Map<String, Category> = emptyMap()
+
+    /** Makes the person's own categories known everywhere (call with the ledger's list whenever it changes). */
+    fun register(list: List<Category>) { custom = list.associateBy { it.id } }
+
+    val all: List<Category> get() = builtIn + custom.values
+    fun exists(id: String): Boolean = id in byId || id in custom
+    fun get(id: String): Category = byId[id] ?: custom[id] ?: byId.getValue("other")
     fun name(id: String): String = get(id).name
 
     /** Categories a person chooses between when reviewing a debit. */
-    val debitChoices: List<Category> = all.filter { it.group != CategoryGroup.INCOME }
-    val creditChoices: List<Category> = all.filter { it.group == CategoryGroup.INCOME || it.id == "savings_transfer" }
+    val debitChoices: List<Category> get() = all.filter { it.group != CategoryGroup.INCOME }
+    val creditChoices: List<Category> get() = all.filter { it.group == CategoryGroup.INCOME || it.id == "savings_transfer" }
+
+    /** Id for a new custom category: "c_" + a slug of the name, made unique. */
+    fun newId(name: String, taken: Set<String>): String {
+        val slug = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(24).ifEmpty { "category" }
+        var id = "c_$slug"
+        var n = 2
+        while (id in taken || id in byId) { id = "c_${slug}_$n"; n++ }
+        return id
+    }
 
     /** Spending that counts against the budget (not income, not moving money between own accounts). */
     fun isSpend(id: String): Boolean = get(id).group in setOf(CategoryGroup.NEED, CategoryGroup.WANT)

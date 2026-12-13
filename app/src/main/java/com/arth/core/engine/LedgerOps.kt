@@ -1,6 +1,11 @@
 package com.arth.core.engine
 
+import com.arth.core.Account
+import com.arth.core.AccountType
 import com.arth.core.AlertStatus
+import com.arth.core.Categories
+import com.arth.core.Category
+import com.arth.core.CategoryGroup
 import com.arth.core.Budget
 import com.arth.core.CategoryRule
 import com.arth.core.Channel
@@ -64,12 +69,57 @@ object LedgerOps {
         return state.copy(budgets = if (plannedPaise > 0) others + Budget(categoryId, plannedPaise) else others)
     }
 
+    /** Applies the budget changes the person ticked on the Suggest screen. Amount 0 removes the category. */
+    fun applyBudgetChanges(state: LedgerState, changes: List<BudgetEngine.BudgetChange>): LedgerState =
+        changes.fold(state) { s, c -> setBudget(s, c.categoryId, c.suggestedPaise) }
+
+    /** The income the plan is built on (used before salary shows up in the month). */
+    fun setPlanIncome(state: LedgerState, paise: Long): LedgerState =
+        state.copy(settings = state.settings.copy(salaryPaise = paise.coerceAtLeast(0)))
+
+    /** A category of the person's own, e.g. "Pet care" or "Gym". Returns the new state and the category's id. */
+    fun addCategory(state: LedgerState, name: String, group: CategoryGroup, colorArgb: Long?): Pair<LedgerState, String> {
+        val clean = name.trim().replace(Regex("\\s+"), " ").take(30)
+        Categories.all.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return state to it.id }
+        val id = Categories.newId(clean, state.customCategories.map { it.id }.toSet())
+        val cat = Category(id, clean, group, fixed = false, colorArgb = colorArgb, custom = true)
+        val list = state.customCategories + cat
+        Categories.register(list)
+        return state.copy(customCategories = list) to id
+    }
+
+    /** Removes a custom category: its payments and budget move to "Other". */
+    fun removeCategory(state: LedgerState, id: String): LedgerState {
+        if (state.customCategories.none { it.id == id }) return state
+        val list = state.customCategories.filterNot { it.id == id }
+        Categories.register(list)
+        return state.copy(
+            customCategories = list,
+            txns = state.txns.map { if (it.categoryId == id) it.copy(categoryId = "other") else it },
+            budgets = state.budgets.filterNot { it.categoryId == id },
+            rules = state.rules.map { if (it.categoryId == id) it.copy(categoryId = "other") else it },
+        )
+    }
+
+    /** Files a payment under a different account, e.g. a lunch paid with the Pluxee meal card. */
+    fun moveToAccount(state: LedgerState, txnId: String, accountId: String?): LedgerState =
+        state.copy(txns = state.txns.map { if (it.id == txnId) it.copy(accountId = accountId) else it })
+
+    /** An account the person adds by hand, e.g. a Pluxee meal card that sends no SMS. */
+    fun addAccount(state: LedgerState, institution: String, type: AccountType, last4: String, balancePaise: Long?, now: Long): Pair<LedgerState, String> {
+        val digits = last4.filter { it.isDigit() }.takeLast(4).ifEmpty { "0000" }
+        state.accounts.firstOrNull { it.institution.equals(institution, true) && it.last4 == digits }?.let { return state to it.id }
+        val a = Account(UUID.randomUUID().toString(), institution.trim().ifEmpty { "Account" }, type, digits, confirmed = true,
+            lastBalancePaise = balancePaise, lastBalanceAt = balancePaise?.let { now })
+        return state.copy(accounts = state.accounts + a) to a.id
+    }
+
     fun upsertGoal(state: LedgerState, goal: Goal): LedgerState =
         state.copy(goals = state.goals.filterNot { it.id == goal.id } + goal)
 
-    fun addManual(state: LedgerState, amountPaise: Long, direction: Direction, payee: String, categoryId: String, at: Long): LedgerState {
+    fun addManual(state: LedgerState, amountPaise: Long, direction: Direction, payee: String, categoryId: String, at: Long, accountId: String? = null): LedgerState {
         val t = Txn(
-            id = UUID.randomUUID().toString(), accountId = null, amountPaise = amountPaise, direction = direction,
+            id = UUID.randomUUID().toString(), accountId = accountId, amountPaise = amountPaise, direction = direction,
             channel = Channel.CASH, occurredAt = at, payee = payee.ifBlank { "Cash" }, vpa = null, reference = null,
             categoryId = categoryId, status = TxnStatus.CONFIRMED, sources = setOf(Source.MANUAL), confidence = 1.0,
             taxTag = Categorizer.tagFor(categoryId, payee),

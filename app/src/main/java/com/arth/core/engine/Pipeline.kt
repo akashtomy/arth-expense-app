@@ -147,7 +147,11 @@ object Pipeline {
             account = Account(
                 id = idGen(),
                 institution = p.institution ?: "Bank",
-                type = if (p.channel == Channel.CARD || p.cardAccount) AccountType.CREDIT_CARD else AccountType.SAVINGS,
+                type = when {
+                    p.mealCard -> AccountType.MEAL_CARD
+                    p.channel == Channel.CARD || p.cardAccount -> AccountType.CREDIT_CARD
+                    else -> AccountType.SAVINGS
+                },
                 last4 = p.accountLast4,
             )
             accounts = accounts + account
@@ -165,6 +169,13 @@ object Pipeline {
         // Money arriving on a credit card is a bill payment (or a refund), never income.
         if (p.direction == com.arth.core.Direction.CREDIT && account?.type == AccountType.CREDIT_CARD && cat.categoryId != "refund") {
             cat = Categorizer.Result("card_payment", true, "Payment received on your card")
+        }
+        // Meal cards only buy food: money in is the employer's top-up, money out is food unless a rule says otherwise.
+        if (account?.type == AccountType.MEAL_CARD || p.mealCard) {
+            cat = if (p.direction == com.arth.core.Direction.CREDIT) {
+                if (cat.categoryId == "refund") cat else Categorizer.Result("meal_allowance", true, "Meal card top-up")
+            } else if (cat.categoryId in setOf("dining", "groceries") || state.rules.any { it.counterpartyKey == key }) cat
+            else Categorizer.Result("dining", false, "Paid with your meal card")
         }
         val sure = cat.sure && p.confidence >= AUTO_CONFIRM_CONFIDENCE
         val retentionMs = state.settings.rawRetentionDays * Time.DAY

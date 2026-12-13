@@ -24,6 +24,7 @@ object NotificationParser {
         "com.sbi.lotusintouch" to ("SBI" to Kind.BANK_APP),
         "com.axis.mobile" to ("Axis Bank" to Kind.BANK_APP),
         "com.msf.kbank.mobile" to ("Kotak Bank" to Kind.BANK_APP),
+        "in.zeta.android" to ("Pluxee" to Kind.BANK_APP),
         "com.google.android.apps.messaging" to ("Messages" to Kind.SMS_APP),
         "com.samsung.android.messaging" to ("Samsung Messages" to Kind.SMS_APP),
         "com.android.mms" to ("Messages" to Kind.SMS_APP),

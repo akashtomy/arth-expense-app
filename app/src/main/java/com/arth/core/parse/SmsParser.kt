@@ -36,6 +36,7 @@ object SmsParser {
     private val cardHint = Regex("(?i)\\b(credit card|debit card|card)\\b")
     /** "BOBCARD **3097", "A/c no. XX7698": masked digits with no keyword right before them. */
     private val maskedDigits = Regex("(?:\\*{2,}|\\b[xX]{2,})(\\d{3,6})\\b")
+    private val mealCardHint = Regex("(?i)\\b(pluxee|sodexo|meal (?:card|wallet)|food card)\\b")
     private val creditCardHint = Regex("(?i)(credit card|\\bbobcard\\b|\\bsbi card\\b|\\bonecard\\b|\\bamex\\b|american express)")
     /** "by NEFT/HDFCH01441853956/RAMESH": transfer narration with a reference and the sender's name. */
     private val transferPath = Regex("(?i)\\b(?:NEFT|IMPS|RTGS)/([A-Z0-9]{8,22})/([A-Za-z][A-Za-z .&'-]{1,40})")
@@ -83,7 +84,8 @@ object SmsParser {
         var payee = cleanPayee(upi?.groupValues?.get(2)) ?: cleanPayee(xfer?.groupValues?.get(2)) ?: findPayee(t, direction) ?: vpaMatch
         // "To rent.sharma@oksbi" can be cut at the first dot; the full UPI ID is the better name.
         if (vpaMatch != null && payee != null && vpaMatch.lowercase().startsWith(payee.lowercase())) payee = vpaMatch.lowercase()
-        val inst = institution ?: guessInstitution(t)
+        val meal = mealCardHint.containsMatchIn(t) || institution == "Pluxee"
+        val inst = institution ?: if (meal) "Pluxee" else guessInstitution(t)
 
         var confidence = 0.45
         if (last4 != null) confidence += 0.15
@@ -105,7 +107,8 @@ object SmsParser {
             balancePaise = bal,
             confidence = confidence.coerceAtMost(1.0),
             foreign = foreignWords.containsMatchIn(t),
-            cardAccount = creditCardHint.containsMatchIn(t) || inst == "BOBCARD" || inst == "SBI Card",
+            cardAccount = !meal && (creditCardHint.containsMatchIn(t) || inst == "BOBCARD" || inst == "SBI Card"),
+            mealCard = meal,
         )
     }
 

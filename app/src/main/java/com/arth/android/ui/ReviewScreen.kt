@@ -68,11 +68,12 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
     var always by remember(t.id) { mutableStateOf(t.vpa != null) }
     var tag by remember(t.id) { mutableStateOf(t.taxTag) }
     var tagMenu by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
     val position = queue.indexOfFirst { it.id == t.id }
     val account = state.account(t.accountId)
 
     ScreenColumn {
-        Header(if (t.status == TxnStatus.NEEDS_REVIEW) "Review" else "Payment",
+        Header(if (t.status == TxnStatus.NEEDS_REVIEW) "Review" else "Change category",
             subtitle = if (position >= 0) "${position + 1} of ${queue.size}" else null, onBack = { nav.back() })
         Panel {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -102,10 +103,10 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
         Text(if (t.direction == Direction.CREDIT) "What was this money?" else "What was this for?", style = Label)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             (if (t.direction == Direction.CREDIT) Categories.creditChoices else Categories.debitChoices).forEach { c ->
-                FilterChip(
-                    selected = category == c.id, onClick = { category = c.id }, label = { Text(c.name) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = C.greenTint, selectedLabelColor = C.greenDark),
-                )
+                CategoryTag(c.id, selected = category == c.id, onClick = { category = c.id })
+            }
+            Box(Modifier.clip(RoundedCornerShape(50)).background(C.divider)) {
+                TextButton(onClick = { creating = true }) { Text("+ New category", color = C.green, fontSize = 13.sp) }
             }
         }
         Panel {
@@ -164,6 +165,12 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
         TextButton(onClick = { repo.update { LedgerOps.delete(it, t.id) }; nav.back() }, modifier = Modifier.fillMaxWidth()) {
             Text("Delete this entry", color = C.muted)
         }
+    }
+    if (creating) NewCategoryDialog(onDismiss = { creating = false }) { name, group, color ->
+        var newId = ""
+        repo.update { s -> val (s2, id) = LedgerOps.addCategory(s, name, group, color); newId = id; s2 }
+        if (newId.isNotEmpty()) category = newId
+        creating = false
     }
 }
 

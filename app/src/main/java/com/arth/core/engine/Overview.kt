@@ -31,6 +31,8 @@ data class Overview(
     val balances: List<BalanceLine>,
     val transfersPaise: Long,
     val upcoming: List<BudgetEngine.Recurring>,
+    /** Pluxee / Sodexo meal cards: not part of the cash total. */
+    val mealCards: List<BalanceLine> = emptyList(),
 ) {
     data class TopCategory(val categoryId: String, val paise: Long, val prevPaise: Long, val budgetPaise: Long?, val sharePct: Int)
     data class Share(val categoryId: String?, val paise: Long, val pct: Int)
@@ -86,7 +88,8 @@ data class Overview(
                 spendPaise = s.spendPaise, incomePaise = s.incomePaise, savedPaise = s.savedPaise,
                 prevSpendToDatePaise = prevToDate, prevMonthTotalPaise = prevSummary?.spendPaise,
                 cumulative = cumulative, prevCumulative = prevCum, top = top, shares = shares, trend = trend,
-                balances = balances(state, now), transfersPaise = TransferMatcher.monthTotal(state, month), upcoming = upcoming,
+                balances = balances(state, now),
+                mealCards = mealBalances(state, now), transfersPaise = TransferMatcher.monthTotal(state, month), upcoming = upcoming,
             )
         }
 
@@ -103,7 +106,14 @@ data class Overview(
          * on that account, so the figure stays close to the real one between balance messages.
          */
         fun balances(state: LedgerState, now: Long): List<Overview.BalanceLine> =
-            state.accounts.filter { it.type != AccountType.CREDIT_CARD && it.lastBalancePaise != null && it.lastBalanceAt != null }
+            withBalance(state, now) { it.type != AccountType.CREDIT_CARD && it.type != AccountType.MEAL_CARD }
+
+        /** Meal card balances: food-only money, shown apart from bank balances. */
+        fun mealBalances(state: LedgerState, now: Long): List<Overview.BalanceLine> =
+            withBalance(state, now) { it.type == AccountType.MEAL_CARD }
+
+        private fun withBalance(state: LedgerState, now: Long, keep: (com.arth.core.Account) -> Boolean): List<Overview.BalanceLine> =
+            state.accounts.filter { keep(it) && it.lastBalancePaise != null && it.lastBalanceAt != null }
                 .map { a ->
                     val since = state.txns.filter { it.accountId == a.id && it.occurredAt > a.lastBalanceAt!! && it.occurredAt <= now }
                     val delta = since.sumOf { if (it.direction == Direction.CREDIT) it.amountPaise else -it.amountPaise }

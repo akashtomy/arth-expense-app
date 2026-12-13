@@ -125,6 +125,63 @@ object BudgetEngine {
 
     private fun roundUp(v: Long, step: Long): Long = ((v + step - 1) / step) * step
 
+    enum class ChangeKind { ADD, RAISE, LOWER, KEEP, REMOVE }
+
+    /** One line on the Suggest screen: what the budget is now, what is suggested, and why. */
+    data class BudgetChange(
+        val categoryId: String,
+        val currentPaise: Long?,
+        val suggestedPaise: Long,
+        val kind: ChangeKind,
+        val basis: String,
+    )
+
+    /** How the suggestion was made, shown above the list. */
+    data class Suggestion(val explanation: String, val changes: List<BudgetChange>) {
+        val actionable: List<BudgetChange> get() = changes.filter { it.kind != ChangeKind.KEEP }
+    }
+
+    /**
+     * Compares the current plan with a fresh suggestion, category by category, so the person sees exactly
+     * what would change and picks which changes to apply. Nothing is changed here.
+     */
+    fun suggest(state: LedgerState, now: Long): Suggestion {
+        val current = Time.month(now)
+        val used = (1..3).map { current.minusMonths(it.toLong()) }.filter { monthTxns(state, it).isNotEmpty() }.sorted()
+        val avg = averages(state, now)
+        val proposed = suggestPlan(state, now).associate { it.categoryId to it.plannedPaise }
+        val existing = state.budgets.associate { it.categoryId to it.plannedPaise }
+        val monthNames = used.joinToString(", ") { it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) }
+        val explanation = when {
+            avg.isNotEmpty() -> "Based on what you actually spent in $monthNames: each category's monthly average, rounded up to the next ₹500. " +
+                "Categories under ₹300 a month are left out."
+            state.settings.salaryPaise > 0 -> "No spending history yet, so this splits your income of ${Money.format(state.settings.salaryPaise)} " +
+                "the 50/30/20 way across common categories."
+            else -> "Add your monthly income first, or let Arth collect a month of payments, to get a suggestion."
+        }
+        val changes = ArrayList<BudgetChange>()
+        for ((cat, sug) in proposed) {
+            val now0 = existing[cat]
+            val basis = avg[cat]?.let { "Average ${Money.format(it)} a month" } ?: "Share of your income"
+            val kind = when {
+                now0 == null -> ChangeKind.ADD
+                sug > now0 -> ChangeKind.RAISE
+                sug < now0 -> ChangeKind.LOWER
+                else -> ChangeKind.KEEP
+            }
+            changes += BudgetChange(cat, now0, sug, kind, basis)
+        }
+        if (avg.isNotEmpty()) for ((cat, amt) in existing) {
+            if (cat in proposed) continue
+            val a = avg[cat] ?: 0
+            // Fixed bills and budgets with some spending stay; only unused flexible envelopes are offered for removal.
+            if (a == 0L && !Categories.get(cat).fixed) changes += BudgetChange(cat, amt, 0, ChangeKind.REMOVE, "Nothing spent in $monthNames")
+            else changes += BudgetChange(cat, amt, amt, ChangeKind.KEEP, if (a > 0) "Average ${Money.format(a)} a month" else "Fixed bill")
+        }
+        val order = listOf(ChangeKind.ADD, ChangeKind.RAISE, ChangeKind.LOWER, ChangeKind.REMOVE, ChangeKind.KEEP)
+        return Suggestion(explanation, changes.sortedWith(compareBy({ order.indexOf(it.kind) }, { -it.suggestedPaise })))
+    }
+
     /** Share of income going to needs, wants and saving, for the 50/30/20 check. */
     fun split(state: LedgerState, month: YearMonth): Triple<Int, Int, Int>? {
         val s = summary(state, month)

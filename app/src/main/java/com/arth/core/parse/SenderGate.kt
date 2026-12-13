@@ -23,6 +23,9 @@ object SenderGate {
         "AUBANK" to "AU Bank", "FEDBNK" to "Federal Bank", "RBLBNK" to "RBL Bank", "SCBANK" to "Standard Chartered",
         "PAYTMB" to "Paytm Payments Bank", "AIRBNK" to "Airtel Payments Bank", "JIOPBS" to "Jio Payments Bank",
         "ONECRD" to "OneCard", "AMEXIN" to "American Express",
+        "BOBCRD" to "BOBCARD", "BOBFIN" to "BOBCARD",
+        // Employer meal cards (Pluxee, formerly Sodexo; app by Zeta).
+        "PLUXEE" to "Pluxee", "PLUXIN" to "Pluxee", "SODEXO" to "Pluxee", "SODXOI" to "Pluxee", "ZETAPP" to "Pluxee",
     )
 
     private val otpWords = Regex("(?i)\\b(otp|one[- ]time password|verification code|login code|do not share)\\b")
@@ -50,8 +53,11 @@ object SenderGate {
         return SenderInfo(null, null, null, false)
     }
 
-    private fun guessInstitution(code: String): String? =
-        if (code.endsWith("BK") || code.endsWith("BNK") || code.contains("BANK")) code else null
+    private fun guessInstitution(code: String): String? = when {
+        code.contains("PLUX") || code.contains("SODEX") -> "Pluxee"
+        code.endsWith("BK") || code.endsWith("BNK") || code.contains("BANK") -> code
+        else -> null
+    }
 
     fun isOtp(text: String) = otpWords.containsMatchIn(text)
     fun isFailed(text: String) = failedWords.containsMatchIn(text)

@@ -152,32 +152,31 @@ fun SectionTitle(text: String, trailing: String? = null) {
     }
 }
 
-private val catColors = mapOf(
-    "dining" to Color(0xFFB45309), "groceries" to C.green, "transport" to Color(0xFF2B4C9B), "shopping" to Color(0xFF7C3AED),
-    "subscriptions" to Color(0xFF2B4C9B), "rent" to C.slate, "bills" to C.slate, "salary" to C.green, "household" to Color(0xFF0E7490),
-    "investments" to Color(0xFF9A6700), "other" to C.muted,
-)
-
 @Composable
 fun CategoryDot(categoryId: String) {
-    val c = catColors[categoryId] ?: C.muted
-    Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(c.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-        Text(Categories.name(categoryId).take(1), color = c, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    val c = categoryColor(categoryId)
+    Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(categoryTint(categoryId)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(12.dp).clip(CircleShape).background(c))
     }
 }
 
 @Composable
-fun TxnRow(t: Txn, onClick: () -> Unit) {
+fun TxnRow(t: Txn, showDate: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CategoryDot(t.categoryId)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(t.payee, style = Body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val review = if (t.status == TxnStatus.NEEDS_REVIEW) " · needs review" else ""
-            Text("${Categories.name(t.categoryId)} · ${t.channel.name.lowercase().replaceFirstChar { it.uppercase() }} · ${Time.day(t.occurredAt)}, ${Time.clock(t.occurredAt)}$review",
-                style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CategoryTag(t.categoryId, small = true)
+                Text(
+                    (if (showDate) "${Time.day(t.occurredAt)}, " else "") + Time.clock(t.occurredAt) +
+                        if (t.status == TxnStatus.NEEDS_REVIEW) " · review" else "",
+                    style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         val credit = t.direction == Direction.CREDIT
         val transfer = Categories.get(t.categoryId).group == com.arth.core.CategoryGroup.TRANSFER

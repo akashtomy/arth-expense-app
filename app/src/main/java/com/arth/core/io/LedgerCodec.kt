@@ -8,6 +8,9 @@ import com.arth.core.AlertKind
 import com.arth.core.AlertStatus
 import com.arth.core.Budget
 import com.arth.core.CategoryRule
+import com.arth.core.Categories
+import com.arth.core.CategoryGroup
+import com.arth.core.Category
 import com.arth.core.Channel
 import com.arth.core.Direction
 import com.arth.core.Goal
@@ -63,6 +66,9 @@ object LedgerCodec {
                     "hli" to it.homeLoanInterestPaise, "pt" to it.professionalTaxPaise, "other" to it.otherIncomePaise, "tds" to it.tdsPaise)
             },
             "suspicious" to s.suspiciousMessageTimes,
+            "customCats" to s.customCategories.map {
+                mapOf("id" to it.id, "name" to it.name, "group" to it.group.name, "fixed" to it.fixed, "color" to it.colorArgb)
+            },
         )
     )
 
@@ -123,6 +129,9 @@ object LedgerCodec {
                 otherIncomePaise = tax.l("other"), tdsPaise = tax.l("tds"),
             ),
             suspiciousMessageTimes = ((root["suspicious"] as? List<Any?>) ?: emptyList()).mapNotNull { (it as? Number)?.toLong() },
+            customCategories = list("customCats").map {
+                Category(it.s("id"), it.s("name"), enumOr(it["group"], CategoryGroup.WANT), it.b("fixed"), (it["color"] as? Number)?.toLong(), custom = true)
+            }.also { Categories.register(it) },
         )
     }
 

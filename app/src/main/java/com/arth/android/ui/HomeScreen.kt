@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -49,14 +50,15 @@ import com.arth.core.TxnStatus
 import com.arth.core.engine.BudgetEngine
 import com.arth.core.engine.Overview
 import com.arth.core.engine.Time
+import com.arth.core.engine.TxnQuery
+import com.arth.core.engine.LedgerOps
 
 @Composable
 fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val now = System.currentTimeMillis()
     val current = Time.month(now)
-    var month by remember { mutableStateOf(current) }
+    val month = nav.month
     val o = Overview.build(state, month, now)
-    val safe = BudgetEngine.safeToSpend(state, now)
     val openAlerts = state.alerts.filter { it.status == AlertStatus.OPEN && it.severity != Severity.LOW }.sortedByDescending { it.createdAt }
     val flaggedThisMonth = BudgetEngine.monthTxns(state, month)
         .filter { t -> state.alerts.any { it.txnId == t.id && it.status == AlertStatus.OPEN && it.severity == Severity.HIGH } }
@@ -65,6 +67,8 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val recent = BudgetEngine.monthTxns(state, month).sortedByDescending { it.occurredAt }.take(6)
     val monthName = month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
     var showAdd by remember { mutableStateOf(false) }
+    var addCard by remember { mutableStateOf(false) }
+    val spentFilter = PaymentFilter(kind = TxnQuery.Kind.SPENT)
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -74,15 +78,8 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
         ) {
             // Month switcher.
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { month = month.minusMonths(1) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous month", tint = C.ink) }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(Time.monthLabel(month), style = Title.copy(fontSize = 20.sp))
-                        Text(if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month", style = Small)
-                    }
-                    IconButton(onClick = { if (month.isBefore(current)) month = month.plusMonths(1) }, enabled = month.isBefore(current)) {
-                        Icon(Icons.Filled.KeyboardArrowRight, "Next month", tint = if (month.isBefore(current)) C.ink else C.border)
-                    }
+                MonthSwitcher(nav, sub = if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month") {
+                    IconButton(onClick = { nav.go(Screen.Privacy) }) { Icon(Icons.Filled.Lock, "Privacy and settings", tint = C.muted) }
                 }
             }
 
@@ -102,7 +99,7 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             // Hero: spend and pace.
             item {
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.green).padding(18.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.green).clickable { nav.payments(month, spentFilter) }.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text("SPENT IN ${monthName.uppercase()}", color = Color(0xFFCDE7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -117,23 +114,17 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                         )
                     }
                     if (flaggedThisMonth > 0) Text("Includes ${Money.format(flaggedThisMonth)} flagged as suspicious", color = Color(0xFFFFD2CC), fontSize = 12.sp)
-                    if (o.isCurrentMonth && safe.flexiblePlannedPaise > 0) {
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Safe to spend today", color = Color(0xFFE3F1EA), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            Text(Money.format(safe.todayPaise), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Bar((safe.flexibleSpentPaise.toFloat() / safe.flexiblePlannedPaise), color = Color.White, track = Color(0xFF2E8564), height = 6)
-                        Text("${Money.format(safe.flexibleSpentPaise)} of ${Money.format(safe.flexiblePlannedPaise)} flexible budget · ${safe.daysLeft} days left",
-                            color = Color(0xFFE3F1EA), fontSize = 12.sp)
-                    }
+                    val count = BudgetEngine.monthTxns(state, month).count { TxnQuery.kindOf(it) == TxnQuery.Kind.SPENT }
+                    if (count > 0) Text("$count payments · ${Money.format(o.spendPaise / (if (o.isCurrentMonth) o.dayOfMonth else month.lengthOfMonth()).coerceAtLeast(1))} a day on average · Tap to see them",
+                        color = Color(0xFFE3F1EA), fontSize = 12.sp)
                 }
             }
 
             // Income, saved, left over.
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Stat("Income", Money.format(o.incomePaise), C.ink, Modifier.weight(1f))
-                    Stat("Saved", Money.format(o.savedPaise), C.green, Modifier.weight(1f))
+                    Stat("Income", Money.format(o.incomePaise), C.ink, Modifier.weight(1f).clickable { nav.payments(month, PaymentFilter(kind = TxnQuery.Kind.RECEIVED)) })
+                    Stat("Saved", Money.format(o.savedPaise), C.green, Modifier.weight(1f).clickable { nav.payments(month, PaymentFilter(categories = setOf("investments"))) })
                     val left = o.incomePaise - o.spendPaise - o.savedPaise
                     Stat("Left over", Money.format(left), if (left < 0) C.red else C.ink, Modifier.weight(1f))
                 }
@@ -163,7 +154,11 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                             Text(Money.format(b.estimatedPaise), style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (b.estimatedPaise < 0) C.red else C.ink))
                         }
                     }
+                    MealCardRows(o, nav, month) { addCard = true }
                 }
+            }
+            if (o.isCurrentMonth && o.balances.isEmpty()) item {
+                Panel { MealCardRows(o, nav, month) { addCard = true } }
             }
 
             if (!o.hasData) item {
@@ -187,19 +182,21 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
 
             // Top 3 categories.
             if (o.top.isNotEmpty()) item {
-                Panel(onClick = { nav.go(Screen.Monthly(month.toString())) }) {
+                Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Top categories", style = Label, modifier = Modifier.weight(1f))
-                        Text("vs ${shortMonth(month.minusMonths(1))}", style = Small)
+                        Text("vs ${shortMonth(month.minusMonths(1))} · tap to see payments", style = Small)
                     }
                     o.top.forEachIndexed { i, c ->
-                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable { nav.payments(month, PaymentFilter(categories = setOf(c.categoryId))) }.padding(top = 6.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.size(30.dp).clip(CircleShape).background(categoryColor(c.categoryId).copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
                                 Text("${i + 1}", color = categoryColor(c.categoryId), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(Categories.name(c.categoryId), style = Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                                    CategoryTag(c.categoryId)
+                                    Box(Modifier.weight(1f))
                                     DeltaChip(c.paise, c.prevPaise)
                                     Text(Money.format(c.paise), style = Body.copy(fontWeight = FontWeight.SemiBold))
                                 }
@@ -220,8 +217,13 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             // Category ring.
             if (o.shares.isNotEmpty()) item {
                 Panel {
-                    Text("Where it went", style = Label)
-                    DonutWithLegend(o.shares, o.spendPaise) { id -> if (id == null) "Others" else Categories.name(id) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Where it went", style = Label, modifier = Modifier.weight(1f))
+                        Text("Tap a category", style = Small)
+                    }
+                    DonutWithLegend(o.shares, o.spendPaise, { id -> if (id == null) "Others" else Categories.name(id) }) { id ->
+                        nav.payments(month, if (id == null) spentFilter else PaymentFilter(categories = setOf(id)))
+                    }
                 }
             }
 
@@ -233,7 +235,7 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                         val avg = o.trend.filter { it.month != month || !o.isCurrentMonth }.map { it.spendPaise }.let { if (it.isEmpty()) 0L else it.sum() / it.size }
                         if (avg > 0) Text("Avg spend ${Money.compact(avg)}", style = Small)
                     }
-                    TrendBars(o.trend, month) { m -> month = m }
+                    TrendBars(o.trend, month) { m -> nav.month = m }
                 }
             }
 
@@ -242,7 +244,7 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 Panel {
                     Text("Due in the next 10 days", style = Label)
                     o.upcoming.forEach { r ->
-                        Row {
+                        Row(Modifier.clickable { nav.payments(month.minusMonths(1), PaymentFilter(text = r.payee)) }.padding(vertical = 4.dp)) {
                             Text("${r.payee} · around the ${ordinal(r.dayOfMonth)}", style = Body, modifier = Modifier.weight(1f))
                             Text(Money.format(r.typicalPaise), style = Body.copy(fontWeight = FontWeight.SemiBold))
                         }
@@ -259,16 +261,21 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuickLink("Monthly report", "Scan & analyse", Modifier.weight(1f)) { nav.go(Screen.Monthly(month.toString())) }
                     if (review > 0) QuickLink("Review", "$review waiting", Modifier.weight(1f), highlight = true) { nav.go(Screen.Review(null)) }
-                    else QuickLink("All payments", "${state.txns.size} on this phone", Modifier.weight(1f)) { nav.go(Screen.AllTxns) }
+                    else QuickLink("All payments", "Filter by category", Modifier.weight(1f)) { nav.payments(month) }
                 }
             }
 
             if (recent.isNotEmpty()) {
-                item { SectionTitle("Recent in ${shortMonth(month)}") }
+                item {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("Recent in ${shortMonth(month)}", style = Label, modifier = Modifier.weight(1f))
+                        Text("See all", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable { nav.payments(month) }.padding(4.dp))
+                    }
+                }
                 item {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
                         recent.forEachIndexed { i, t ->
-                            TxnRow(t) { nav.go(Screen.Review(t.id)) }
+                            TxnRow(t) { nav.go(Screen.Txn(t.id)) }
                             if (i < recent.lastIndex) HorizontalDivider(color = C.divider)
                         }
                     }
@@ -279,6 +286,10 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             onClick = { showAdd = true }, containerColor = C.green, contentColor = Color.White,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
         ) { Icon(Icons.Filled.Add, contentDescription = "Add a payment") }
+    }
+    if (addCard) AddAccountDialog(onDismiss = { addCard = false }) { inst, type, last4, bal ->
+        repo.update { LedgerOps.addAccount(it, inst, type, last4, bal, System.currentTimeMillis()).first }
+        addCard = false
     }
     if (showAdd) AddChoiceDialog(
         onDismiss = { showAdd = false },
@@ -312,9 +323,31 @@ fun AllTxnsScreen(state: LedgerState, nav: Nav) {
         item { Header("All payments", subtitle = "${list.size} on this phone", onBack = { nav.back() }) }
         items(list, key = { it.id }) { t ->
             Column(Modifier.background(C.card)) {
-                TxnRow(t) { nav.go(Screen.Review(t.id)) }
+                TxnRow(t) { nav.go(Screen.Txn(t.id)) }
                 HorizontalDivider(color = C.divider)
             }
+        }
+    }
+}
+
+/** Meal card balances (food-only money) under the bank balance, or a prompt to add the card. */
+@Composable
+private fun MealCardRows(o: Overview, nav: Nav, month: java.time.YearMonth, onAdd: () -> Unit) {
+    if (o.mealCards.isEmpty()) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Have a Pluxee or Sodexo meal card?", style = Small, modifier = Modifier.weight(1f))
+            Text("+ Add it", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+        }
+        return
+    }
+    o.mealCards.forEach { b ->
+        HorizontalDivider(color = C.divider)
+        Row(Modifier.fillMaxWidth().clickable { nav.payments(month, PaymentFilter(text = b.account.institution)) }, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${b.account.institution} meal card ••${b.account.last4}", style = Body)
+                Text("Food only · not part of the balance above", style = Small)
+            }
+            Text(Money.format(b.estimatedPaise), style = Body.copy(fontWeight = FontWeight.SemiBold, color = categoryColor("meal_allowance")))
         }
     }
 }

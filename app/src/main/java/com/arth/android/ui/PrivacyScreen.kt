@@ -88,7 +88,7 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
 
     val listenerOn = PaymentNotificationListener.isEnabled(context)
     ScreenColumn {
-        Header("Privacy centre", subtitle = "You are in control")
+        Header("Privacy and settings", subtitle = "You are in control", onBack = if (nav.canGoBack) ({ nav.back() }) else null)
         Panel(color = C.green, borderColor = C.green) {
             Text("Everything is on this phone, encrypted", style = Label.copy(color = androidx.compose.ui.graphics.Color.White))
             Text("${state.txns.size} payments · ${state.accounts.size} accounts · ${"%.1f".format(repo.storedBytes() / 1024.0)} KB. " +

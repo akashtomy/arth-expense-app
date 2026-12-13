@@ -23,7 +23,7 @@ object DailyDigest {
         if (captured.isEmpty()) {
             val lines = ArrayList<String>()
             if (risky > 0) lines += "$risky high-risk alert${if (risky == 1) "" else "s"} still open."
-            lines += "Safe to spend tomorrow: ${Money.format(BudgetEngine.safeToSpend(state, now + Time.DAY).todayPaise)}"
+            lines += monthLine(state, now)
             return Digest("No new payments today", lines, 0)
         }
         val lines = ArrayList<String>()
@@ -35,11 +35,19 @@ object DailyDigest {
         }
         if (received.isNotEmpty()) lines += "Received ${Money.format(received.sumOf { it.amountPaise })}"
         if (transfers > 0) lines += "$transfers transfer${if (transfers == 1) "" else "s"} between your accounts, not counted as spending"
-        val safe = BudgetEngine.safeToSpend(state, now + Time.DAY)
-        if (safe.flexiblePlannedPaise > 0) lines += "Safe to spend tomorrow: ${Money.format(safe.todayPaise)}"
+        lines += monthLine(state, now)
         if (review > 0) lines += "$review need a category: tap to review"
         if (risky > 0) lines += "$risky high-risk alert${if (risky == 1) "" else "s"} open"
         val n = captured.size
         return Digest("Arth captured $n payment${if (n == 1) "" else "s"} today", lines, n)
+    }
+
+    /** "December so far ₹29,390, ₹1,860 less than by this day in November." */
+    private fun monthLine(state: LedgerState, now: Long): String {
+        val o = Overview.build(state, Time.month(now), now)
+        val name = o.month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+        val d = o.paceDeltaPaise ?: return "$name so far: ${Money.format(o.spendPaise)} spent"
+        val prev = o.month.minusMonths(1).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+        return "$name so far: ${Money.format(o.spendPaise)}, " + (if (d > 0) "${Money.format(d)} more" else "${Money.format(-d)} less") + " than by this day in $prev"
     }
 }

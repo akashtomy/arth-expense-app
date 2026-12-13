@@ -28,6 +28,7 @@ object EmailGate {
         "sc.com" to "Standard Chartered",
         "americanexpress.com" to "American Express", "aexp.com" to "American Express",
         "getonecard.app" to "OneCard",
+        "pluxee.in" to "Pluxee", "pluxeegroup.com" to "Pluxee", "zeta.tech" to "Pluxee",
     )
 
     /** Domains for the Gmail search, e.g. `from:(hdfcbank.net OR icicibank.com ...)`. */

@@ -35,18 +35,6 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Fixed colour per category, so a category looks the same on every chart. */
-private val categoryPalette = mapOf(
-    "rent" to Color(0xFF5B6B64), "groceries" to Color(0xFF0F6B4B), "dining" to Color(0xFFD98A1F),
-    "transport" to Color(0xFF2B6CB0), "shopping" to Color(0xFF8B5CF6), "subscriptions" to Color(0xFF0E7490),
-    "bills" to Color(0xFF64748B), "household" to Color(0xFF14B8A6), "health" to Color(0xFFDC5A4B),
-    "entertainment" to Color(0xFFDB2777), "travel" to Color(0xFF0284C7), "fuel" to Color(0xFFB45309),
-    "emi" to Color(0xFF475569), "insurance" to Color(0xFF7C8B84), "education" to Color(0xFF4F46E5),
-    "family" to Color(0xFFE11D74), "cash" to Color(0xFF78716C), "other" to Color(0xFF9CA3AF),
-)
-private val fallback = listOf(Color(0xFF0F6B4B), Color(0xFFD98A1F), Color(0xFF2B6CB0), Color(0xFF8B5CF6), Color(0xFF14B8A6))
-
-fun categoryColor(id: String?): Color = if (id == null) Color(0xFFCBD2CC) else categoryPalette[id] ?: fallback[(id.hashCode() and 0x7fffffff) % fallback.size]
 
 fun shortMonth(m: YearMonth): String = m.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
 
@@ -108,7 +96,7 @@ private fun LegendSwatch(color: Color, label: String, dashed: Boolean) {
 
 /** Category shares as a ring with the total in the middle and a legend beside it. */
 @Composable
-fun DonutWithLegend(shares: List<Overview.Share>, totalPaise: Long, name: (String?) -> String) {
+fun DonutWithLegend(shares: List<Overview.Share>, totalPaise: Long, name: (String?) -> String, onSelect: ((String?) -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(132.dp)) {
@@ -132,7 +120,10 @@ fun DonutWithLegend(shares: List<Overview.Share>, totalPaise: Long, name: (Strin
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             shares.forEach { s ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    if (onSelect != null) Modifier.clickable { onSelect(s.categoryId) } else Modifier,
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(categoryColor(s.categoryId)))
                     Text(name(s.categoryId), style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 1)
                     Text("${s.pct}%", style = Body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
