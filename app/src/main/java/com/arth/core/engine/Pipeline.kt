@@ -208,7 +208,7 @@ object Pipeline {
             rawExpiresAt = if (retentionMs > 0) e.receivedAt + retentionMs else null,
             foreign = p.foreign,
             msgKeys = listOf(e.fingerprint),
-        )
+        ).let { it.copy(subcategoryId = LedgerOps.subFor(state, it)) }
 
         // 4. Scam check against the person's own history.
         val risk = ScamGuard.assessPayment(state, p, e.receivedAt, key)

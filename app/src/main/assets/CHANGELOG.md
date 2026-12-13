@@ -1,5 +1,20 @@
 # Arth release notes
 
+## 0.8.0 · 13 Dec 2026
+### New
+- Sub-categories: every category can have types, e.g. Bills and recharges → Electricity, Mobile recharge, Broadband and Wi-Fi, Cooking gas, Water, DTH. About 50 types are built in across bills, food, groceries, transport, shopping, health, travel, subscriptions and more, and you can add your own.
+- Arth fills in the type from the payee where it can (BESCOM → Electricity, Swiggy → Food delivery). Change it on any payment and choose "Always" to remember it for that payee.
+- Payments tab: pick one category to see its types with their totals, and filter by type.
+- Menu (☰ at the top right of Home): your profile, then Bank accounts, Cards, Meal cards and wallets, Investments, Categories and types, Scam alerts, SMS and notifications, Gmail, Daily summary, Privacy, and What's new, each in its own section.
+- Accounts and cards: rename, give your own nickname (e.g. "Salary account"), change the type, add or remove, and see each one's payments this month.
+- Notifications bell (🔔 at the top of Home) with a count: scam warnings, payments to check, Gmail that needs reconnecting, a new investment statement and app updates. A high-risk scam warning also stays on Home.
+- The Arth logo and a greeting on Home. Add your name in the menu to see it there.
+- Themed app icon on Android 13 and later.
+
+### Fixed
+- "Paid from" list now scrolls, is grouped into bank accounts, cards, and meal cards and wallets, and always shows the meal card option.
+- A meal card can be added without a card number, since Pluxee messages often have none. Debit cards are now a separate type.
+
 ## 0.7.0 · 13 Dec 2026
 ### New
 - Investments: Arth now reads your monthly Consolidated Account Statement (CAS) from CDSL, NSDL, CAMS or KFintech. One screen shows your stocks, ETFs, bonds and mutual funds across every broker (Zerodha, Groww and others) and fund house, with value, gain on funds, split by type and value by statement.

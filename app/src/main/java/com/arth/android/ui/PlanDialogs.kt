@@ -41,16 +41,6 @@ import com.arth.core.AccountType
 import com.arth.core.CategoryGroup
 import com.arth.core.LedgerState
 
-fun accountTypeName(t: AccountType) = when (t) {
-    AccountType.SAVINGS -> "Bank account"
-    AccountType.CREDIT_CARD -> "Credit card"
-    AccountType.WALLET -> "Wallet"
-    AccountType.MEAL_CARD -> "Meal card"
-    AccountType.UNKNOWN -> "Account"
-}
-
-fun accountLabel(a: Account) = if (a.last4.isBlank()) "${a.institution} ${accountTypeName(a.type).lowercase()}" else "${a.institution} ••${a.last4}"
-
 /** A new category of the person's own: name, need or want, and a colour. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,73 +88,5 @@ fun NewCategoryDialog(onDismiss: () -> Unit, onSave: (name: String, group: Categ
             TextButton(onClick = { onSave(name, group, color.toArgb().toLong() and 0xFFFFFFFFL, icon) }, enabled = name.isNotBlank()) { Text("Create", color = C.green) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
-    )
-}
-
-/** Adds an account by hand, mainly a Pluxee / Sodexo meal card that sends no SMS. */
-@Composable
-fun AddAccountDialog(onDismiss: () -> Unit, onSave: (institution: String, type: AccountType, last4: String, balancePaise: Long?) -> Unit) {
-    var type by remember { mutableStateOf(AccountType.MEAL_CARD) }
-    var name by remember { mutableStateOf("Pluxee") }
-    var last4 by remember { mutableStateOf("") }
-    var balance by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add a card or account") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(AccountType.MEAL_CARD, AccountType.SAVINGS, AccountType.CREDIT_CARD, AccountType.WALLET).forEach { t ->
-                    Row(Modifier.fillMaxWidth().clickable {
-                        type = t
-                        if (t == AccountType.MEAL_CARD && name.isBlank()) name = "Pluxee"
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(type == t, { type = t }, colors = RadioButtonDefaults.colors(selectedColor = C.green))
-                        Text(if (t == AccountType.MEAL_CARD) "Meal card (Pluxee, Sodexo, Zeta)" else accountTypeName(t), style = Body)
-                    }
-                }
-                OutlinedTextField(name, { name = it.take(24) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(last4, { last4 = it.filter { c -> c.isDigit() }.take(4) }, label = { Text("Last 4 digits") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(balance, { balance = it.filter { c -> c.isDigit() }.take(9) }, label = { Text("Balance now, ₹ (optional)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                if (type == AccountType.MEAL_CARD) Text("Meal card money is shown apart from your bank balance, and its top-ups as meal allowance.", style = Small)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(name, type, last4, balance.toLongOrNull()?.times(100)) }, enabled = name.isNotBlank() && last4.length == 4) {
-                Text("Add", color = C.green)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
-    )
-}
-
-/** Which account a payment was made from; can also add a new one (e.g. the meal card). */
-@Composable
-fun AccountPickerDialog(state: LedgerState, currentId: String?, onDismiss: () -> Unit, onAddNew: () -> Unit, onPick: (String?) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Paid from") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                state.accounts.forEach { a ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(a.id) }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(a.id == currentId, { onPick(a.id) }, colors = RadioButtonDefaults.colors(selectedColor = C.green))
-                        Column {
-                            Text(accountLabel(a), style = Body)
-                            Text(accountTypeName(a.type), style = Small)
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().clickable { onPick(null) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(currentId == null, { onPick(null) }, colors = RadioButtonDefaults.colors(selectedColor = C.green))
-                    Text("Cash / not sure", style = Body)
-                }
-                HorizontalDivider(color = C.divider)
-                TextButton(onClick = onAddNew) { Text("+ Add a meal card or account", color = C.green) }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = C.muted) } },
     )
 }

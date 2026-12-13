@@ -173,6 +173,7 @@ fun TxnRow(t: Txn, showDate: Boolean = true, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CategoryTag(t.categoryId, small = true)
                 Text(
+                    (com.arth.core.Subcategories.get(com.arth.core.engine.TxnQuery.subOf(t))?.let { "${it.name} · " } ?: "") +
                     (if (showDate) "${Time.day(t.occurredAt)}, " else "") + Time.clock(t.occurredAt) +
                         if (t.status == TxnStatus.NEEDS_REVIEW) " · review" else "",
                     style = Small, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -54,6 +54,11 @@ sealed interface Screen {
     data object BudgetSuggest : Screen
     data object Investments : Screen
     data object WhatsNew : Screen
+    data object Menu : Screen
+    data object Notifications : Screen
+    data object Categories : Screen
+    data object DailySummary : Screen
+    data class AccountList(val group: AccountGroup) : Screen
 }
 
 /** What the Payments tab shows, besides the month (shared with Home). */
@@ -61,6 +66,9 @@ data class PaymentFilter(
     val kind: com.arth.core.engine.TxnQuery.Kind = com.arth.core.engine.TxnQuery.Kind.ALL,
     val categories: Set<String> = emptySet(),
     val text: String = "",
+    val accountId: String? = null,
+    /** Within the single chosen category; "" = none set. */
+    val subcategory: String? = null,
 )
 
 /** Everything a screen needs: current data, the repository, and navigation. */
@@ -162,6 +170,11 @@ fun AppRoot(repo: Repository, resumeTick: Int, pendingAlertId: MutableState<Stri
                 Screen.BudgetSuggest -> BudgetSuggestScreen(repo, state, nav)
                 Screen.Investments -> InvestmentsScreen(repo, state, nav)
                 Screen.WhatsNew -> WhatsNewScreen(repo, state, nav)
+                Screen.Menu -> MenuScreen(repo, state, nav)
+                Screen.Notifications -> NotificationsScreen(repo, state, nav)
+                Screen.Categories -> CategoriesScreen(repo, state, nav)
+                Screen.DailySummary -> PrivacyScreen(repo, state, nav, resumeTick, SettingsPart.SUMMARY)
+                is Screen.AccountList -> AccountListScreen(repo, state, nav, s.group)
             }
         }
     }

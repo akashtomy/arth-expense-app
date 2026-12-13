@@ -73,7 +73,7 @@ fun MonthSwitcher(nav: Nav, sub: String? = null, trailing: @Composable () -> Uni
 fun PaymentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val f = nav.paymentFilter
     val month = nav.month
-    val result = TxnQuery.run(state, TxnQuery.Filter(month, f.kind, f.categories, text = f.text))
+    val result = TxnQuery.run(state, TxnQuery.Filter(month, f.kind, f.categories, accountId = f.accountId, text = f.text, subcategory = f.subcategory))
     val toReview = BudgetEngine.monthTxns(state, month).count { it.status == TxnStatus.NEEDS_REVIEW }
 
     LazyColumn(
@@ -100,7 +100,7 @@ fun PaymentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
                         label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else C.ink,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) C.green else C.card)
                             .border(1.dp, if (sel) C.green else C.border, RoundedCornerShape(50))
-                            .clickable { nav.paymentFilter = f.copy(kind = k, categories = emptySet()) }
+                            .clickable { nav.paymentFilter = f.copy(kind = k, categories = emptySet(), subcategory = null) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
@@ -125,15 +125,44 @@ fun PaymentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Filter by category", style = Small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                     if (f.categories.isNotEmpty()) Text("Clear", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.clickable { nav.paymentFilter = f.copy(categories = emptySet()) }.padding(4.dp))
+                        modifier = Modifier.clickable { nav.paymentFilter = f.copy(categories = emptySet(), subcategory = null) }.padding(4.dp))
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(result.categories, key = { it.categoryId }) { c ->
                         val sel = c.categoryId in f.categories
                         CategoryFilterChip(c, sel) {
-                            nav.paymentFilter = f.copy(categories = if (sel) f.categories - c.categoryId else f.categories + c.categoryId)
+                            nav.paymentFilter = f.copy(categories = if (sel) f.categories - c.categoryId else f.categories + c.categoryId, subcategory = null)
                         }
                     }
+                }
+            }
+        }
+
+        // One category chosen: its sub-categories (Electricity, Mobile recharge…).
+        if (result.subcategories.size > 1 || result.subcategories.any { it.categoryId.isNotEmpty() }) item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(result.subcategories, key = { "sub-" + it.categoryId }) { s ->
+                    val sel = f.subcategory == s.categoryId
+                    val sc = com.arth.core.Subcategories.get(s.categoryId)
+                    Text(
+                        "${sc?.icon ?: "•"} ${sc?.name ?: "Not set"} · ${Money.format(s.paise)}",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else C.ink,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) C.green else C.card)
+                            .border(1.dp, if (sel) C.green else C.border, RoundedCornerShape(50))
+                            .clickable { nav.paymentFilter = f.copy(subcategory = if (sel) null else s.categoryId) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        // Filtered to one account (from Accounts).
+        f.accountId?.let { id ->
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Only ${state.account(id)?.let { accountLabel(it) } ?: "one account"}", style = Small.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                    Text("Show all", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.clickable { nav.paymentFilter = f.copy(accountId = null) }.padding(4.dp))
                 }
             }
         }

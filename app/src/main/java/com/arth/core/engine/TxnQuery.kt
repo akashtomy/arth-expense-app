@@ -19,6 +19,8 @@ object TxnQuery {
         val categories: Set<String> = emptySet(),
         val accountId: String? = null,
         val text: String = "",
+        /** Sub-category within the single chosen category; "" = payments with none. null = all. */
+        val subcategory: String? = null,
     )
 
     data class DayGroup(val date: LocalDate, val txns: List<Txn>, val spentPaise: Long, val receivedPaise: Long)
@@ -33,6 +35,8 @@ object TxnQuery {
         val receivedPaise: Long,
         /** For the category chips: ignores the category filter so every chip stays visible. */
         val categories: List<CategoryCount>,
+        /** Sub-category chips when exactly one category is chosen ("" = not set). */
+        val subcategories: List<CategoryCount> = emptyList(),
     )
 
     fun kindOf(t: Txn): Kind {
@@ -54,15 +58,23 @@ object TxnQuery {
             (f.kind == Kind.ALL || kindOf(t) == f.kind) &&
                 (f.accountId == null || t.accountId == f.accountId) &&
                 (needle.isEmpty() || t.payee.lowercase().contains(needle) || (t.vpa?.contains(needle) == true) ||
-                    Categories.name(t.categoryId).lowercase().contains(needle) || t.note.lowercase().contains(needle))
+                    Categories.name(t.categoryId).lowercase().contains(needle) || t.note.lowercase().contains(needle) ||
+                    (com.arth.core.Subcategories.name(t.subcategoryId)?.lowercase()?.contains(needle) == true))
         }
         val categories = base.groupBy { it.categoryId }
             .map { (id, list) -> CategoryCount(id, list.sumOf { it.amountPaise }, list.size) }
             .sortedByDescending { it.paise }
-        val shown = if (f.categories.isEmpty()) base else base.filter { it.categoryId in f.categories }
+        val inCategory = if (f.categories.isEmpty()) base else base.filter { it.categoryId in f.categories }
+        val subs = if (f.categories.size != 1) emptyList() else inCategory.groupBy { subOf(it) }
+            .map { (id, list) -> CategoryCount(id, list.sumOf { it.amountPaise }, list.size) }
+            .sortedWith(compareBy<CategoryCount> { it.categoryId.isEmpty() }.thenByDescending { it.paise })
+        val shown = if (f.subcategory == null || f.categories.size != 1) inCategory else inCategory.filter { subOf(it) == f.subcategory }
         val groups = shown.sortedByDescending { it.occurredAt }
             .groupBy { Time.date(it.occurredAt) }
             .map { (d, list) -> DayGroup(d, list, list.filter(::spent).sumOf { it.amountPaise }, list.filter(::received).sumOf { it.amountPaise }) }
-        return Result(groups, shown.size, shown.filter(::spent).sumOf { it.amountPaise }, shown.filter(::received).sumOf { it.amountPaise }, categories)
+        return Result(groups, shown.size, shown.filter(::spent).sumOf { it.amountPaise }, shown.filter(::received).sumOf { it.amountPaise }, categories, subs)
     }
+
+    /** The payment's sub-category id if it belongs to its category, else "". */
+    fun subOf(t: Txn): String = t.subcategoryId?.takeIf { com.arth.core.Subcategories.get(it)?.parentId == t.categoryId } ?: ""
 }

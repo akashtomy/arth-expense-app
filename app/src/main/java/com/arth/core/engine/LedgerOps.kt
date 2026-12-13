@@ -15,6 +15,8 @@ import com.arth.core.LedgerState
 import com.arth.core.Source
 import com.arth.core.TaxTag
 import com.arth.core.Txn
+import com.arth.core.Subcategories
+import com.arth.core.Subcategory
 import com.arth.core.TxnStatus
 import java.util.UUID
 
@@ -26,17 +28,19 @@ object LedgerOps {
             categoryId = categoryId,
             status = TxnStatus.CONFIRMED,
             taxTag = taxTag ?: if (t.categoryId != categoryId) Categorizer.tagFor(categoryId, t.payee) else t.taxTag,
+            subcategoryId = if (t.categoryId == categoryId) t.subcategoryId else subFor(state, t.copy(categoryId = categoryId)),
         )
         var rules = state.rules
         if (always) {
-            rules = rules.filterNot { it.counterpartyKey == t.counterpartyKey } + CategoryRule(t.counterpartyKey, categoryId)
+            rules = rules.filterNot { it.counterpartyKey == t.counterpartyKey } +
+                CategoryRule(t.counterpartyKey, categoryId, updated.subcategoryId?.takeIf { it.isNotEmpty() })
         }
         // A rule also re-files other unreviewed payments to the same payee.
         val txns = state.txns.map {
             when {
                 it.id == txnId -> updated
                 always && it.counterpartyKey == t.counterpartyKey && it.status == TxnStatus.NEEDS_REVIEW ->
-                    it.copy(categoryId = categoryId, status = TxnStatus.CONFIRMED, taxTag = updated.taxTag)
+                    it.copy(categoryId = categoryId, status = TxnStatus.CONFIRMED, taxTag = updated.taxTag, subcategoryId = updated.subcategoryId)
                 else -> it
             }
         }
@@ -106,11 +110,11 @@ object LedgerOps {
         state.copy(txns = state.txns.map { if (it.id == txnId) it.copy(accountId = accountId) else it })
 
     /** An account the person adds by hand, e.g. a Pluxee meal card that sends no SMS. */
-    fun addAccount(state: LedgerState, institution: String, type: AccountType, last4: String, balancePaise: Long?, now: Long): Pair<LedgerState, String> {
-        val digits = last4.filter { it.isDigit() }.takeLast(4).ifEmpty { "0000" }
+    fun addAccount(state: LedgerState, institution: String, type: AccountType, last4: String, balancePaise: Long?, now: Long, nickname: String = ""): Pair<LedgerState, String> {
+        val digits = last4.filter { it.isDigit() }.takeLast(4).ifEmpty { if (type == AccountType.MEAL_CARD || type == AccountType.WALLET) "" else "0000" }
         state.accounts.firstOrNull { it.institution.equals(institution, true) && it.last4 == digits }?.let { return state to it.id }
         val a = Account(UUID.randomUUID().toString(), institution.trim().ifEmpty { "Account" }, type, digits, confirmed = true,
-            lastBalancePaise = balancePaise, lastBalanceAt = balancePaise?.let { now })
+            lastBalancePaise = balancePaise, lastBalanceAt = balancePaise?.let { now }, nickname = nickname.trim())
         return state.copy(accounts = state.accounts + a) to a.id
     }
 
@@ -144,6 +148,93 @@ object LedgerOps {
 
     fun setSalaryRule(state: LedgerState, rule: com.arth.core.SalaryRule): LedgerState =
         state.copy(settings = state.settings.copy(salaryRule = rule))
+
+    // ---- Sub-categories ----
+
+    /** Words that describe a payment, for guessing its sub-category. */
+    private fun words(t: Txn) = listOfNotNull(t.payee, t.vpa?.substringBefore('@'), t.note, t.rawText).joinToString(" ")
+
+    /** The person's rule for this payee if it is in the same category, else a guess from the words; "" when nothing fits. */
+    fun subFor(state: LedgerState, t: Txn): String {
+        state.rules.firstOrNull { it.counterpartyKey == t.counterpartyKey && it.categoryId == t.categoryId && it.subcategoryId != null }
+            ?.let { r -> if (Subcategories.get(r.subcategoryId)?.parentId == t.categoryId) return r.subcategoryId!! }
+        // Same as the last payment to this payee, when the person had set it.
+        state.txns.lastOrNull { it.id != t.id && it.counterpartyKey == t.counterpartyKey && it.categoryId == t.categoryId && !it.subcategoryId.isNullOrEmpty() && it.status == TxnStatus.CONFIRMED }
+            ?.subcategoryId?.let { if (Subcategories.get(it)?.parentId == t.categoryId) return it }
+        return Subcategories.guess(t.categoryId, words(t)) ?: ""
+    }
+
+    /** Fills sub-categories not looked at yet, and re-guesses ones left over from a different category. Leaves "" (none chosen) alone. */
+    fun fillSubcategories(state: LedgerState): LedgerState {
+        var changed = false
+        val txns = state.txns.map { t ->
+            val s = t.subcategoryId
+            val stale = !s.isNullOrEmpty() && Subcategories.get(s)?.parentId != t.categoryId
+            if (s == null || stale) { changed = true; t.copy(subcategoryId = subFor(state, t)) } else t
+        }
+        return if (changed) state.copy(txns = txns) else state
+    }
+
+    /** Sets the sub-category ("" for none). With [always], later and unreviewed payments to this payee follow it. */
+    fun setSubcategory(state: LedgerState, txnId: String, subId: String, always: Boolean): LedgerState {
+        val t = state.txn(txnId) ?: return state
+        if (subId.isNotEmpty() && Subcategories.get(subId)?.parentId != t.categoryId) return state
+        var rules = state.rules
+        if (always) rules = rules.filterNot { it.counterpartyKey == t.counterpartyKey } +
+            CategoryRule(t.counterpartyKey, t.categoryId, subId.ifEmpty { null })
+        return state.copy(
+            rules = rules,
+            txns = state.txns.map {
+                when {
+                    it.id == txnId -> it.copy(subcategoryId = subId)
+                    always && it.counterpartyKey == t.counterpartyKey && it.categoryId == t.categoryId -> it.copy(subcategoryId = subId)
+                    else -> it
+                }
+            },
+        )
+    }
+
+    fun addSubcategory(state: LedgerState, parentId: String, name: String, icon: String): Pair<LedgerState, String> {
+        val clean = name.trim().ifEmpty { return state to "" }
+        Subcategories.of(parentId).firstOrNull { it.name.equals(clean, true) }?.let { return state to it.id }
+        val s = Subcategory(Subcategories.newId(parentId, clean), parentId, clean, icon.ifEmpty { "🏷️" }, custom = true)
+        val list = state.customSubcategories + s
+        Subcategories.register(list)
+        return state.copy(customSubcategories = list) to s.id
+    }
+
+    fun removeSubcategory(state: LedgerState, id: String): LedgerState {
+        if (state.customSubcategories.none { it.id == id }) return state
+        val list = state.customSubcategories.filterNot { it.id == id }
+        Subcategories.register(list)
+        return state.copy(
+            customSubcategories = list,
+            txns = state.txns.map { if (it.subcategoryId == id) it.copy(subcategoryId = "") else it },
+            rules = state.rules.map { if (it.subcategoryId == id) it.copy(subcategoryId = null) else it },
+        )
+    }
+
+    // ---- Accounts and profile ----
+
+    fun updateAccount(state: LedgerState, id: String, institution: String, type: AccountType, last4: String, nickname: String): LedgerState =
+        state.copy(accounts = state.accounts.map {
+            if (it.id == id) it.copy(
+                institution = institution.trim().ifEmpty { it.institution }, type = type,
+                last4 = last4.filter { c -> c.isDigit() }.takeLast(4), nickname = nickname.trim(), confirmed = true,
+            ) else it
+        })
+
+    /** Removes an account; its payments stay, without an account. */
+    fun removeAccount(state: LedgerState, id: String): LedgerState = state.copy(
+        accounts = state.accounts.filterNot { it.id == id },
+        txns = state.txns.map { if (it.accountId == id) it.copy(accountId = null) else it },
+    )
+
+    fun setUserName(state: LedgerState, name: String): LedgerState =
+        state.copy(settings = state.settings.copy(userName = name.trim().take(40)))
+
+    fun markNotificationsSeen(state: LedgerState, now: Long): LedgerState =
+        state.copy(settings = state.settings.copy(notifSeenAt = now))
 
     fun markSeen(state: LedgerState, version: String): LedgerState =
         state.copy(settings = state.settings.copy(seenVersion = version))

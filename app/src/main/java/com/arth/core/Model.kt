@@ -7,7 +7,7 @@ enum class Channel { UPI, CARD, IMPS, NEFT, RTGS, ATM, NETBANKING, WALLET, CASH,
 enum class Source { SMS, NOTIFICATION, STATEMENT, MANUAL, SAMPLE, EMAIL }
 enum class TxnStatus { CONFIRMED, NEEDS_REVIEW }
 /** MEAL_CARD: Pluxee (Sodexo) or similar employer meal card; its balance is food-only money, kept apart from cash. */
-enum class AccountType { SAVINGS, CREDIT_CARD, WALLET, MEAL_CARD, UNKNOWN }
+enum class AccountType { SAVINGS, CREDIT_CARD, DEBIT_CARD, WALLET, MEAL_CARD, UNKNOWN }
 enum class CategoryGroup { NEED, WANT, SAVING, INCOME, TRANSFER }
 enum class TaxTag { NONE, RENT, SEC80C, SEC80D, NPS_80CCD1B, HOME_LOAN_INTEREST }
 enum class Severity { LOW, MEDIUM, HIGH }
@@ -56,6 +56,8 @@ data class Account(
     val confirmed: Boolean = false,
     val lastBalancePaise: Long? = null,
     val lastBalanceAt: Long? = null,
+    /** The person's own name for it, e.g. "Salary account" or "Millennia card". */
+    val nickname: String = "",
 )
 
 data class Txn(
@@ -81,6 +83,8 @@ data class Txn(
     val msgKeys: List<String> = emptyList(),
     /** The other leg when this is a transfer between the person's own accounts (e.g. a card bill paid from savings). */
     val linkedTxnId: String? = null,
+    /** Finer type inside the category (Bills → Electricity). null: not looked at yet; "": none. */
+    val subcategoryId: String? = null,
 ) {
     /** Stable key for a counterparty: the UPI ID when known, else the cleaned payee name. */
     val counterpartyKey: String get() = (vpa ?: payee).lowercase().trim()
@@ -161,7 +165,7 @@ object GoalPurposes {
 }
 
 /** A user correction that becomes a standing rule: this counterparty always goes to this category. */
-data class CategoryRule(val counterpartyKey: String, val categoryId: String)
+data class CategoryRule(val counterpartyKey: String, val categoryId: String, val subcategoryId: String? = null)
 
 data class Alert(
     val id: String,
@@ -209,6 +213,10 @@ data class Settings(
     val casReadIds: List<String> = emptyList(),
     /** Last app version whose release notes the person has seen. */
     val seenVersion: String = "",
+    /** Name shown on the profile page. */
+    val userName: String = "",
+    /** When the person last opened the notifications, so the bell shows only what is new. */
+    val notifSeenAt: Long = 0,
 )
 
 data class TaxProfile(
@@ -249,6 +257,8 @@ data class LedgerState(
     val portfolio: Portfolio? = null,
     /** One point per statement, for the value-over-time chart. */
     val portfolioHistory: List<PortfolioPoint> = emptyList(),
+    /** Sub-categories the person added. Registered with [Subcategories]. */
+    val customSubcategories: List<Subcategory> = emptyList(),
 ) {
     fun txn(id: String): Txn? = txns.firstOrNull { it.id == id }
     fun account(id: String?): Account? = accounts.firstOrNull { it.id == id }

@@ -33,7 +33,7 @@ class Repository(private val store: SecureStore) {
     fun load() {
         try {
             val text = store.read() ?: return
-            _state.value = LedgerOps.purgeExpiredRawText(LedgerCodec.decode(text), System.currentTimeMillis())
+            _state.value = LedgerOps.fillSubcategories(LedgerOps.purgeExpiredRawText(LedgerCodec.decode(text), System.currentTimeMillis()))
         } catch (e: Exception) {
             Log.e("Arth", "Could not open the ledger", e)
             loadError = "Could not open your saved data (${e.javaClass.simpleName})."
@@ -41,8 +41,13 @@ class Repository(private val store: SecureStore) {
     }
 
     fun update(f: (LedgerState) -> LedgerState) {
-        synchronized(lock) { _state.value = f(_state.value) }
-        com.arth.core.Categories.register(_state.value.customCategories)
+        synchronized(lock) {
+            val next = f(_state.value)
+            com.arth.core.Categories.register(next.customCategories)
+            com.arth.core.Subcategories.register(next.customSubcategories)
+            // Payments added by hand or re-filed by the transfer matcher get their sub-category here.
+            _state.value = LedgerOps.fillSubcategories(next)
+        }
         scheduleSave()
     }
 

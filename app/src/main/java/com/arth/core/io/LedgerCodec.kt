@@ -11,6 +11,8 @@ import com.arth.core.CategoryRule
 import com.arth.core.Categories
 import com.arth.core.CategoryGroup
 import com.arth.core.Category
+import com.arth.core.Subcategories
+import com.arth.core.Subcategory
 import com.arth.core.Channel
 import com.arth.core.Direction
 import com.arth.core.Goal
@@ -39,18 +41,18 @@ object LedgerCodec {
             "v" to VERSION,
             "accounts" to s.accounts.map {
                 mapOf("id" to it.id, "inst" to it.institution, "type" to it.type.name, "last4" to it.last4,
-                    "ok" to it.confirmed, "bal" to it.lastBalancePaise, "balAt" to it.lastBalanceAt)
+                    "ok" to it.confirmed, "bal" to it.lastBalancePaise, "balAt" to it.lastBalanceAt, "nick" to it.nickname)
             },
             "txns" to s.txns.map {
                 mapOf("id" to it.id, "acc" to it.accountId, "amt" to it.amountPaise, "dir" to it.direction.name,
                     "ch" to it.channel.name, "at" to it.occurredAt, "payee" to it.payee, "vpa" to it.vpa, "ref" to it.reference,
                     "cat" to it.categoryId, "st" to it.status.name, "src" to it.sources.map { s -> s.name },
                     "conf" to it.confidence, "note" to it.note, "tax" to it.taxTag.name, "raw" to it.rawText,
-                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId)
+                    "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId, "sub" to it.subcategoryId)
             },
             "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
             "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise, "keys" to it.linkedKeys, "start" to it.startedAt, "purpose" to it.purpose) },
-            "rules" to s.rules.map { mapOf("key" to it.counterpartyKey, "cat" to it.categoryId) },
+            "rules" to s.rules.map { mapOf("key" to it.counterpartyKey, "cat" to it.categoryId, "sub" to it.subcategoryId) },
             "alerts" to s.alerts.map {
                 mapOf("id" to it.id, "kind" to it.kind.name, "sev" to it.severity.name, "title" to it.title, "detail" to it.detail,
                     "reasons" to it.reasons, "txn" to it.txnId, "at" to it.createdAt, "st" to it.status.name)
@@ -60,7 +62,7 @@ object LedgerCodec {
                     "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
                     "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt,
                     "salaryRule" to it.salaryRule.name, "noGoal" to it.dismissedGoalKeys,
-                    "casIds" to it.casReadIds, "seenVer" to it.seenVersion,
+                    "casIds" to it.casReadIds, "seenVer" to it.seenVersion, "name" to it.userName, "notifSeen" to it.notifSeenAt,
                     "email" to it.emailAccounts.map { a ->
                         mapOf("addr" to a.email, "added" to a.addedAt, "sync" to a.lastSyncAt, "reconnect" to a.needsReconnect,
                             "err" to a.lastError, "read" to a.emailsRead)
@@ -83,6 +85,7 @@ object LedgerCodec {
             "customCats" to s.customCategories.map {
                 mapOf("id" to it.id, "name" to it.name, "group" to it.group.name, "fixed" to it.fixed, "color" to it.colorArgb, "icon" to it.icon)
             },
+            "customSubs" to s.customSubcategories.map { mapOf("id" to it.id, "parent" to it.parentId, "name" to it.name, "icon" to it.icon) },
         )
     )
 
@@ -97,7 +100,7 @@ object LedgerCodec {
         return LedgerState(
             accounts = list("accounts").map {
                 Account(it.s("id"), it.s("inst"), enumOr(it["type"], AccountType.UNKNOWN), it.s("last4"),
-                    it.b("ok"), it.ln("bal"), it.ln("balAt"))
+                    it.b("ok"), it.ln("bal"), it.ln("balAt"), it.s("nick"))
             },
             txns = list("txns").map {
                 Txn(
@@ -111,6 +114,7 @@ object LedgerCodec {
                     foreign = it.b("fx"),
                     msgKeys = ((it["keys"] as? List<Any?>) ?: emptyList()).map { k -> k.toString() },
                     linkedTxnId = it["link"] as String?,
+                    subcategoryId = it["sub"] as String?,
                 )
             },
             budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
@@ -118,7 +122,7 @@ object LedgerCodec {
                 val keys = ((it["keys"] as? List<Any?>) ?: listOfNotNull(it["key"])).mapNotNull { k -> k as? String }
                 Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly"), keys, it.l("start"), (it["purpose"] as? String) ?: "other")
             },
-            rules = list("rules").map { CategoryRule(it.s("key"), it.s("cat")) },
+            rules = list("rules").map { CategoryRule(it.s("key"), it.s("cat"), it["sub"] as String?) },
             alerts = list("alerts").map {
                 Alert(it.s("id"), enumOr(it["kind"], AlertKind.SUSPICIOUS_MESSAGE), enumOr(it["sev"], Severity.LOW), it.s("title"),
                     it.s("detail"), ((it["reasons"] as? List<Any?>) ?: emptyList()).map { r -> r.toString() }, it["txn"] as String?,
@@ -137,6 +141,8 @@ object LedgerCodec {
                 dismissedGoalKeys = ((settings["noGoal"] as? List<Any?>) ?: emptyList()).mapNotNull { it as? String },
                 casReadIds = ((settings["casIds"] as? List<Any?>) ?: emptyList()).mapNotNull { it as? String },
                 seenVersion = (settings["seenVer"] as? String) ?: "",
+                userName = settings.s("name"),
+                notifSeenAt = settings.l("notifSeen"),
                 emailAccounts = ((settings["email"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                     EmailAccount(it.s("addr"), it.l("added"), it.l("sync"), it.b("reconnect"), it["err"] as String?, it.l("read"))
                 },
@@ -160,6 +166,9 @@ object LedgerCodec {
             customCategories = list("customCats").map {
                 Category(it.s("id"), it.s("name"), enumOr(it["group"], CategoryGroup.WANT), it.b("fixed"), (it["color"] as? Number)?.toLong(), custom = true, icon = it["icon"] as? String)
             }.also { Categories.register(it) },
+            customSubcategories = list("customSubs").map {
+                Subcategory(it.s("id"), it.s("parent"), it.s("name"), it.s("icon").ifEmpty { "•" }, custom = true)
+            }.also { Subcategories.register(it) },
         )
     }
 

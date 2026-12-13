@@ -72,7 +72,6 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
 
     Box(Modifier.fillMaxSize()) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        val unseenNotes = androidx.compose.runtime.remember(state.settings.seenVersion) { ReleaseNotes.unseen(ctx, state) }
         // A first install starts with the notes already seen.
         androidx.compose.runtime.LaunchedEffect(state.settings.onboarded) {
             if (state.settings.onboarded && state.settings.seenVersion.isEmpty())
@@ -83,36 +82,23 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Brand, greeting, notifications and menu.
+            item { ArthTopBar(state, nav) }
+
             // Month switcher.
-            item {
-                MonthSwitcher(nav, sub = if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month") {
-                    IconButton(onClick = { nav.go(Screen.Privacy) }) { Icon(Icons.Filled.Lock, "Privacy and settings", tint = C.muted) }
-                }
-            }
+            item { MonthSwitcher(nav, sub = if (o.isCurrentMonth) "Day ${o.dayOfMonth} of ${month.lengthOfMonth()} · on this phone" else "Full month") }
 
-            // Once after an update: what changed.
-            if (unseenNotes.isNotEmpty()) item {
-                Panel(color = C.greenTint, borderColor = C.greenTint, onClick = { nav.go(Screen.WhatsNew) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("✨ Updated to ${unseenNotes.first().version}", style = Label)
-                            Text(unseenNotes.first().groups.firstOrNull()?.items?.take(2)?.joinToString(" · ") { it.substringBefore(':').take(60) } ?: "See what's new", style = Small, maxLines = 2)
-                        }
-                        Text("See what's new", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+            // Notifications live in the bell; only a high-risk scam warning also shows here, because it may need action now.
+            if (o.isCurrentMonth) openAlerts.firstOrNull { it.severity == Severity.HIGH }?.let { a ->
+                item(key = "alert-" + a.id) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.redTint)
+                            .clickable { nav.go(Screen.AlertDetail(a.id)) }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(Icons.Filled.Warning, contentDescription = null, tint = C.red)
+                        Text("High risk: " + a.title, style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 2)
                     }
-                }
-            }
-
-            if (o.isCurrentMonth) items(openAlerts.take(2), key = { it.id }) { a ->
-                val high = a.severity == Severity.HIGH
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (high) C.redTint else C.amberTint)
-                        .clickable { nav.go(Screen.AlertDetail(a.id)) }.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Filled.Warning, contentDescription = null, tint = if (high) C.red else C.amberInk)
-                    Text((if (high) "High risk: " else "Check: ") + a.title + " " + (a.reasons.firstOrNull() ?: ""),
-                        style = Body.copy(fontSize = 13.sp), modifier = Modifier.weight(1f), maxLines = 3)
                 }
             }
 
@@ -324,8 +310,8 @@ fun HomeScreen(repo: Repository, state: LedgerState, nav: Nav) {
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
         ) { Icon(Icons.Filled.Add, contentDescription = "Add a payment") }
     }
-    if (addCard) AddAccountDialog(onDismiss = { addCard = false }) { inst, type, last4, bal ->
-        repo.update { LedgerOps.addAccount(it, inst, type, last4, bal, System.currentTimeMillis()).first }
+    if (addCard) AccountEditDialog(null, onDismiss = { addCard = false }) { inst, type, last4, bal, nick ->
+        repo.update { LedgerOps.addAccount(it, inst, type, last4, bal, System.currentTimeMillis(), nick).first }
         addCard = false
     }
     if (showAdd) AddChoiceDialog(

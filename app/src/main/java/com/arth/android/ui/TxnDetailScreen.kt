@@ -48,6 +48,8 @@ fun TxnDetailScreen(repo: Repository, state: LedgerState, nav: Nav, id: String) 
         }
         return
     }
+    var pendingSub by remember { mutableStateOf<String?>(null) }
+    var addSub by remember { mutableStateOf(false) }
     var pickAccount by remember { mutableStateOf(false) }
     var addAccount by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -116,6 +118,13 @@ fun TxnDetailScreen(repo: Repository, state: LedgerState, nav: Nav, id: String) 
                 }
                 TextButton(onClick = { nav.go(Screen.Review(t.id)) }) { Text("Change", color = C.green) }
             }
+            // Finer type inside the category: Electricity, Mobile recharge…
+            val subs = com.arth.core.Subcategories.of(t.categoryId)
+            if (subs.isNotEmpty() || Categories.isSpend(t.categoryId)) SubcategoryPicker(
+                subs, com.arth.core.engine.TxnQuery.subOf(t),
+                onPick = { id -> pendingSub = id },
+                onAdd = { addSub = true },
+            )
             if (!credit && Categories.isSpend(t.categoryId)) {
                 val spent = BudgetEngine.summary(state, month).byCategory[t.categoryId] ?: 0L
                 val budget = state.budgets.firstOrNull { it.categoryId == t.categoryId }?.plannedPaise
@@ -158,13 +167,30 @@ fun TxnDetailScreen(repo: Repository, state: LedgerState, nav: Nav, id: String) 
         TextButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete this entry", color = C.muted) }
     }
 
+    pendingSub?.let { id ->
+        val subName = com.arth.core.Subcategories.name(id) ?: "no sub-category"
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingSub = null },
+            title = { Text("File as $subName") },
+            text = { Text("Do the same for every payment to ${t.payee} in ${cat.name.lowercase()}?") },
+            confirmButton = { TextButton(onClick = { repo.update { LedgerOps.setSubcategory(it, t.id, id, always = true) }; pendingSub = null }) { Text("Always for ${t.payee.take(20)}", color = C.green) } },
+            dismissButton = { TextButton(onClick = { repo.update { LedgerOps.setSubcategory(it, t.id, id, always = false) }; pendingSub = null }) { Text("Just this one", color = C.ink) } },
+        )
+    }
+    if (addSub) SubcategoryAddDialog(cat.name, onDismiss = { addSub = false }) { name, icon ->
+        repo.update { s ->
+            val (s2, id) = LedgerOps.addSubcategory(s, t.categoryId, name, icon)
+            if (id.isEmpty()) s2 else LedgerOps.setSubcategory(s2, t.id, id, always = false)
+        }
+        addSub = false
+    }
     if (pickAccount) AccountPickerDialog(state, t.accountId, onDismiss = { pickAccount = false }, onAddNew = { pickAccount = false; addAccount = true }) { acc ->
         repo.update { LedgerOps.moveToAccount(it, t.id, acc) }
         pickAccount = false
     }
-    if (addAccount) AddAccountDialog(onDismiss = { addAccount = false }) { inst, type, last4, bal ->
+    if (addAccount) AccountEditDialog(null, onDismiss = { addAccount = false }) { inst, type, last4, bal, nick ->
         repo.update { s ->
-            val (s2, accId) = LedgerOps.addAccount(s, inst, type, last4, bal, System.currentTimeMillis())
+            val (s2, accId) = LedgerOps.addAccount(s, inst, type, last4, bal, System.currentTimeMillis(), nick)
             LedgerOps.moveToAccount(s2, t.id, accId)
         }
         addAccount = false

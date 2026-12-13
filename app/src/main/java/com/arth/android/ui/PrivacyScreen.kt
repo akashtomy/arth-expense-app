@@ -47,8 +47,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class SettingsPart { PRIVACY, SUMMARY }
+
 @Composable
-fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: Int) {
+fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: Int, part: SettingsPart = SettingsPart.PRIVACY) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     @Suppress("UNUSED_VARIABLE") val tick = resumeTick
@@ -88,41 +90,16 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
 
     val listenerOn = PaymentNotificationListener.isEnabled(context)
     ScreenColumn {
-        Header("Privacy and settings", subtitle = "You are in control", onBack = if (nav.canGoBack) ({ nav.back() }) else null)
-        Panel(color = C.green, borderColor = C.green) {
+        if (part == SettingsPart.SUMMARY) Header("Daily summary", subtitle = "An evening scan and a short note", onBack = { nav.back() })
+        else Header("Privacy and your data", subtitle = "You are in control", onBack = if (nav.canGoBack) ({ nav.back() }) else null)
+        if (part == SettingsPart.PRIVACY) Panel(color = C.green, borderColor = C.green) {
             Text("Everything is on this phone, encrypted", style = Label.copy(color = androidx.compose.ui.graphics.Color.White))
             Text("${state.txns.size} payments · ${state.accounts.size} accounts · ${"%.1f".format(repo.storedBytes() / 1024.0)} KB. " +
                 if (com.arth.android.mail.GmailAccess.available) "Internet is used only to fetch bank emails from Gmail, if you connect it; your data is never uploaded."
                 else "This app has no internet permission, so nothing can be sent anywhere.",
                 style = Body.copy(color = C.greenTint, fontSize = 13.sp))
         }
-        Panel(onClick = { nav.go(Screen.Investments) }) {
-            Text("📈 Investments (CAS statement)", style = Label)
-            Text("Your PAN is kept encrypted on this phone and used only to open the statement PDF.", style = Small)
-        }
-        Panel(onClick = { nav.go(Screen.WhatsNew) }) {
-            Text("✨ What's new in ${BuildConfig.VERSION_NAME}", style = Label)
-            Text("Release notes for every version", style = Small)
-        }
-        SectionTitle("What Arth can read")
-        if (!BuildConfig.CAPTURE_ENABLED) Panel {
-            Text("Arth Lite: no SMS or notification access", style = Body)
-            Text("Reads bank emails from Gmail. Share or paste bank SMS, or import CSV statements. The full version also reads payment notifications and bank SMS.", style = Small)
-        } else Panel(onClick = { nav.go(Screen.Sources) }) {
-            Row { Text("Payment notifications", style = Body, modifier = Modifier.weight(1f)); Text(if (listenerOn && state.settings.notificationsEnabled) "On" else "Off", style = Small) }
-            Row { Text("Bank SMS", style = Body, modifier = Modifier.weight(1f)); Text(if (state.settings.smsEnabled) "On" else "Off", style = Small) }
-            Text("Change sources", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
-        }
-        if (com.arth.android.mail.GmailAccess.available) Panel(onClick = { nav.go(Screen.Email) }) {
-            val accounts = state.settings.emailAccounts
-            Row {
-                Text("Bank emails (Gmail)", style = Body, modifier = Modifier.weight(1f))
-                Text(if (accounts.isEmpty()) "Off" else "${accounts.size} account${if (accounts.size == 1) "" else "s"}", style = Small)
-            }
-            if (accounts.any { it.needsReconnect }) Text("Reconnect needed", style = Small.copy(color = C.red))
-            Text(if (accounts.isEmpty()) "Connect Gmail" else "Manage accounts", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
-        }
-        Panel {
+        if (part == SettingsPart.PRIVACY) Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep message text", style = Body)
@@ -152,8 +129,7 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
                     colors = SwitchDefaults.colors(checkedTrackColor = C.green))
             }
         }
-        SectionTitle("Daily summary")
-        Panel {
+        if (part == SettingsPart.SUMMARY) Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Scan and notify every evening", style = Body)
@@ -189,20 +165,19 @@ fun PrivacyScreen(repo: Repository, state: LedgerState, nav: Nav, resumeTick: In
                 }) { Text("Scan now and send summary", color = C.green, fontWeight = FontWeight.SemiBold) }
             }
         }
-        SectionTitle("Tools")
-        val open = state.alerts.count { it.status == AlertStatus.OPEN }
-        SecondaryButton("Alerts${if (open > 0) " ($open open)" else ""}") { nav.go(Screen.Alerts) }
-        SecondaryButton("Test a bank SMS") { nav.go(Screen.TestMessage(null)) }
-        SecondaryButton("Import a bank statement (CSV)") { showStatement = true }
-        SectionTitle("Your copy")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("Back up", modifier = Modifier.weight(1f)) { askBackupPass = true }
-            SecondaryButton("Restore", modifier = Modifier.weight(1f)) { restoreLauncher.launch(arrayOf("*/*")) }
+        if (part == SettingsPart.PRIVACY) {
+            SectionTitle("Your copy")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SecondaryButton("Back up", modifier = Modifier.weight(1f)) { askBackupPass = true }
+                SecondaryButton("Restore", modifier = Modifier.weight(1f)) { restoreLauncher.launch(arrayOf("*/*")) }
+            }
+            SecondaryButton("Export payments as CSV") { csvLauncher.launch("arth-payments.csv") }
         }
-        SecondaryButton("Export payments as CSV") { csvLauncher.launch("arth-payments.csv") }
         message?.let { Text(it, style = Small.copy(color = C.green)) }
-        SecondaryButton("Delete everything", fg = C.red) { confirmDelete = true }
-        Text("Wipes the data and destroys its key. It cannot be undone.", style = Small)
+        if (part == SettingsPart.PRIVACY) {
+            SecondaryButton("Delete everything", fg = C.red) { confirmDelete = true }
+            Text("Wipes the data and destroys its key. It cannot be undone.", style = Small)
+        }
     }
 
     if (showStatement) StatementImportDialog(repo) { showStatement = false }

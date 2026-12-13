@@ -2,4 +2,6 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/arth_green" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <!-- Themed icons (Android 13+) tint the same mark. -->
+    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
