@@ -1,5 +1,8 @@
 package com.arth.android.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +51,9 @@ import com.arth.core.engine.PayCycle
 import com.arth.core.SalaryRule
 import com.arth.core.engine.LedgerOps
 import com.arth.core.engine.Time
+import com.arth.core.engine.Periods
+import com.arth.core.engine.PeriodBudget
+import com.arth.core.BudgetPeriod
 
 private const val MONTHLY_SAVING = "monthly_saving"
 
@@ -80,9 +86,16 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
     var planGoal by remember { mutableStateOf(false) }
     var flash by remember { mutableStateOf(nav.flash) }
     LaunchedEffect(Unit) { nav.flash = null }
+    // Month, quarter or year: the same envelopes, seen over a longer stretch.
+    val ys = state.settings.yearStartMonth
+    var view by remember { mutableStateOf(nav.budgetView) }
+    var span by remember(view, ys) { mutableStateOf(Periods.containing(view, Time.date(now), ys)) }
+    val pv = PeriodBudget.view(state, span)
+    val spanDaysLeft = span.daysLeft(Time.date(now))
+    var editingPeriod by remember { mutableStateOf<BudgetPeriod?>(null) }
 
     ScreenColumn {
-        Header("Budget", subtitle = Time.monthLabel(month) + " plan") {
+        Header("Budget", subtitle = if (view == BudgetPeriod.MONTH) Time.monthLabel(month) + " plan" else span.shortName + " · " + span.label) {
             TextButton(onClick = { nav.go(Screen.BudgetSuggest) }) { Text("Suggest ✨", color = C.green, fontWeight = FontWeight.SemiBold) }
         }
         flash?.let {
@@ -93,8 +106,15 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
             }
         }
 
+        PeriodTabs(view) { view = it; nav.budgetView = it }
+
+        if (view != BudgetPeriod.MONTH) {
+            SpanSwitcher(span, sub = span.label + if (spanDaysLeft in 1 until span.totalDays()) " · $spanDaysLeft days left" else "", onShift = { span = Periods.shift(span, it) })
+            PeriodSummary(state, pv, spanDaysLeft, onYearStart = { repo.update { LedgerOps.setYearStart(it, if (ys == 4) 1 else 4) } })
+        }
+
         // The plan: income split into fixed bills, flexible spending, saving and what is still unassigned.
-        Panel {
+        if (view == BudgetPeriod.MONTH) Panel {
             Row(Modifier.fillMaxWidth().clickable { incomeEdit = true }, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Monthly income to plan with", style = Small)
@@ -131,34 +151,23 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
             }
         }
 
-        SectionTitle("Envelopes", trailing = "$daysLeft days left · tap to change")
-        if (envelopes.isEmpty()) {
+        SectionTitle("Envelopes", trailing = "Tap one to see its payments")
+        if (pv.lines.isEmpty() && pv.longer.isEmpty()) {
             Panel {
                 Text("No budget yet", style = Label)
-                Text("Tap Suggest to see a plan built from your own spending, then choose which parts to keep. Or add categories one by one.", style = Body.copy(color = C.muted))
+                Text("Tap Suggest to see a plan built from your own spending, then choose which parts to keep. Or add categories one by one. " +
+                    "Lumpy costs like insurance, school fees or festivals can have a quarterly or yearly budget.", style = Body.copy(color = C.muted))
             }
-        } else {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card).padding(horizontal = 14.dp, vertical = 4.dp)) {
-                envelopes.forEachIndexed { i, e ->
-                    val color = categoryColor(e.categoryId)
-                    val left = e.plannedPaise - e.spentPaise
-                    Column(Modifier.fillMaxWidth().clickable { editing = e.categoryId }.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CategoryTag(e.categoryId)
-                            if (Categories.get(e.categoryId).fixed) Pill("Fixed", fg = C.muted, bg = C.divider)
-                            Box(Modifier.weight(1f))
-                            Text("${Money.format(e.spentPaise)} / ${Money.format(e.plannedPaise)}", style = Body.copy(fontWeight = FontWeight.SemiBold))
-                        }
-                        Bar(e.fraction.toFloat(), color = if (e.fraction > 1) C.red else color)
-                        Text(
-                            if (left >= 0) "${Money.format(left)} left" + (if (!Categories.get(e.categoryId).fixed && daysLeft > 0) " · about ${Money.format(left / daysLeft)} a day" else "")
-                            else "${Money.format(-left)} over",
-                            style = Small.copy(color = if (left < 0) C.red else C.muted),
-                        )
-                    }
-                    if (i < envelopes.lastIndex) HorizontalDivider(color = C.divider)
-                }
-            }
+        } else if (pv.lines.isNotEmpty()) {
+            BudgetLines(pv.lines, view, spanDaysLeft,
+                onOpen = { l -> nav.paymentsFrom(Time.month(l.span.fromMs), PaymentFilter(categories = setOf(l.categoryId), span = l.span.takeIf { it.period != BudgetPeriod.MONTH })) },
+                onEdit = { l -> editing = l.categoryId; editingPeriod = l.budget.period })
+        }
+        if (pv.longer.isNotEmpty()) {
+            SectionTitle(if (view == BudgetPeriod.MONTH) "Quarterly and yearly" else "Yearly", trailing = "Their own quarter or year")
+            BudgetLines(pv.longer, view, null,
+                onOpen = { l -> nav.paymentsFrom(Time.month(l.span.fromMs), PaymentFilter(categories = setOf(l.categoryId), span = l.span)) },
+                onEdit = { l -> editing = l.categoryId; editingPeriod = l.budget.period })
         }
         SecondaryButton("Add a category to the budget", fg = C.green) { adding = true }
 
@@ -239,17 +248,18 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
         EnvelopeDialog(
             categoryId = cat,
             currentPaise = state.budgets.firstOrNull { it.categoryId == cat }?.plannedPaise ?: 0,
+            currentPeriod = editingPeriod ?: state.budgets.firstOrNull { it.categoryId == cat }?.period ?: BudgetPeriod.MONTH,
             lastMonthPaise = lastMonth[cat] ?: 0,
             averagePaise = averages[cat] ?: 0,
             custom = state.customCategories.any { it.id == cat },
             onDismiss = { editing = null },
-            onSave = { v -> repo.update { LedgerOps.setBudget(it, cat, v) }; editing = null },
+            onSave = { v, per -> repo.update { LedgerOps.setBudget(it, cat, v, per) }; editing = null },
             onRemoveBudget = { repo.update { LedgerOps.setBudget(it, cat, 0) }; editing = null },
             onDeleteCategory = { repo.update { LedgerOps.removeCategory(it, cat) }; editing = null },
         )
     }
-    if (adding) AddEnvelopeDialog(state, repo, onDismiss = { adding = false }) { cat, v ->
-        repo.update { LedgerOps.setBudget(it, cat, v) }
+    if (adding) AddEnvelopeDialog(state, repo, view, onDismiss = { adding = false }) { cat, v, per ->
+        repo.update { LedgerOps.setBudget(it, cat, v, per) }
         adding = false
     }
     if (incomeEdit) AmountDialog("Monthly income to plan with", planIncome, onDismiss = { incomeEdit = false }) { v ->
@@ -299,19 +309,29 @@ fun BudgetScreen(repo: Repository, state: LedgerState, nav: Nav) {
 /** Change one envelope, seeing last month and the 3-month average while doing it. */
 @Composable
 private fun EnvelopeDialog(
-    categoryId: String, currentPaise: Long, lastMonthPaise: Long, averagePaise: Long, custom: Boolean,
-    onDismiss: () -> Unit, onSave: (Long) -> Unit, onRemoveBudget: () -> Unit, onDeleteCategory: () -> Unit,
+    categoryId: String, currentPaise: Long, currentPeriod: BudgetPeriod, lastMonthPaise: Long, averagePaise: Long, custom: Boolean,
+    onDismiss: () -> Unit, onSave: (Long, BudgetPeriod) -> Unit, onRemoveBudget: () -> Unit, onDeleteCategory: () -> Unit,
 ) {
     var text by remember { mutableStateOf(if (currentPaise > 0) (currentPaise / 100).toString() else "") }
+    var period by remember { mutableStateOf(currentPeriod) }
+    val months = when (period) { BudgetPeriod.MONTH -> 1; BudgetPeriod.QUARTER -> 3; BudgetPeriod.YEAR -> 12 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { CategoryTag(categoryId) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                RupeeField("Monthly budget", text) { text = it }
-                Text("Last month you spent ${Money.format(lastMonthPaise)}" + if (averagePaise > 0) "; your 3-month average is ${Money.format(averagePaise)}." else ".", style = Small)
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PeriodChoice(period) { p ->
+                    // Keep the same money per month when switching, so the amount stays sensible.
+                    val per = when (p) { BudgetPeriod.MONTH -> 1; BudgetPeriod.QUARTER -> 3; BudgetPeriod.YEAR -> 12 }
+                    text.toLongOrNull()?.let { v -> text = (v * per / months).toString() }
+                    period = p
+                }
+                RupeeField(periodAmountLabel(period), text) { text = it }
+                val entered = (text.toLongOrNull() ?: 0L) * 100
+                if (period != BudgetPeriod.MONTH && entered > 0) Text("About ${Money.format(entered / months)} a month", style = Small)
+                Text("Last month you spent ${Money.format(lastMonthPaise)}" + if (averagePaise > 0) "; your 3-month average is ${Money.format(averagePaise)} a month." else ".", style = Small)
                 if (averagePaise > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(averagePaise, lastMonthPaise).filter { it > 0 }.distinct().forEach { v ->
+                    listOf(averagePaise * months, lastMonthPaise * months).filter { it > 0 }.distinct().forEach { v ->
                         Text("Use ${Money.format(roundUp500(v))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = C.green,
                             modifier = Modifier.clip(RoundedCornerShape(50)).background(C.greenTint)
                                 .clickable { text = (roundUp500(v) / 100).toString() }.padding(horizontal = 10.dp, vertical = 5.dp))
@@ -321,9 +341,130 @@ private fun EnvelopeDialog(
                 if (custom) TextButton(onClick = onDeleteCategory) { Text("Delete this category (payments move to Other)", color = C.red) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave((text.toLongOrNull() ?: 0L) * 100) }) { Text("Save", color = C.green) } },
+        confirmButton = { TextButton(onClick = { onSave((text.toLongOrNull() ?: 0L) * 100, period) }) { Text("Save", color = C.green) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = C.muted) } },
     )
+}
+
+private fun periodAmountLabel(p: BudgetPeriod) = when (p) {
+    BudgetPeriod.MONTH -> "Budget each month"
+    BudgetPeriod.QUARTER -> "Budget each quarter"
+    BudgetPeriod.YEAR -> "Budget each year"
+}
+
+/** "Resets every month / quarter / year", with what each suits. */
+@Composable
+private fun PeriodChoice(selected: BudgetPeriod, onPick: (BudgetPeriod) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Resets every", style = Small.copy(fontWeight = FontWeight.SemiBold))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(BudgetPeriod.MONTH to "Month", BudgetPeriod.QUARTER to "Quarter", BudgetPeriod.YEAR to "Year").forEach { (p, label) ->
+                val on = p == selected
+                Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else C.ink,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) C.green else C.divider).clickable { onPick(p) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp))
+            }
+        }
+        Text(when (selected) {
+            BudgetPeriod.MONTH -> "Day-to-day spending: groceries, dining, transport."
+            BudgetPeriod.QUARTER -> "Costs that come every few months: quarterly fees, gas cylinders, trips."
+            BudgetPeriod.YEAR -> "Once-a-year costs: insurance premiums, school fees, festivals, gifts, holidays."
+        }, style = Small)
+    }
+}
+
+/** Month · Quarter · Year at the top of the budget. */
+@Composable
+private fun PeriodTabs(selected: BudgetPeriod, onPick: (BudgetPeriod) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(C.divider).padding(3.dp)) {
+        listOf(BudgetPeriod.MONTH to "Month", BudgetPeriod.QUARTER to "Quarter", BudgetPeriod.YEAR to "Year").forEach { (p, label) ->
+            val on = p == selected
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(50)).background(if (on) C.card else Color.Transparent).clickable { onPick(p) }.padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, color = if (on) C.green else C.muted)
+            }
+        }
+    }
+}
+
+/** A quarter or a year at a glance: planned, spent, left, and how the time is going. */
+@Composable
+private fun PeriodSummary(state: LedgerState, pv: PeriodBudget.View, daysLeft: Int, onYearStart: () -> Unit) {
+    val sp = pv.span
+    val elapsed = (sp.totalDays() - daysLeft).coerceIn(0, sp.totalDays())
+    val timeFraction = elapsed.toFloat() / sp.totalDays().coerceAtLeast(1)
+    Panel {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text("Spent in ${if (sp.period == BudgetPeriod.QUARTER) "this quarter" else "this year"}", style = Small)
+                Text(Money.format(pv.spentPaise), style = Label.copy(fontSize = 24.sp))
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Planned", style = Small)
+                Text(if (pv.plannedPaise > 0) Money.format(pv.plannedPaise) else "—", style = Label)
+            }
+        }
+        if (pv.plannedPaise > 0) {
+            val f = pv.spentPaise.toFloat() / pv.plannedPaise
+            Bar(f, color = if (f > 1) C.red else C.green)
+            Row {
+                Text(if (pv.spentPaise <= pv.plannedPaise) "${Money.format(pv.plannedPaise - pv.spentPaise)} left" else "${Money.format(pv.spentPaise - pv.plannedPaise)} over",
+                    style = Small.copy(color = if (pv.spentPaise > pv.plannedPaise) C.red else C.muted), modifier = Modifier.weight(1f))
+                Text("${(timeFraction * 100).toInt()}% of the ${if (sp.period == BudgetPeriod.QUARTER) "quarter" else "year"} gone", style = Small)
+            }
+            val ahead = f - timeFraction
+            if (daysLeft > 0 && kotlin.math.abs(ahead) > 0.1f) Text(
+                if (ahead > 0) "Spending is ahead of time: ${(ahead * 100).toInt()} points more of the budget used than of the ${if (sp.period == BudgetPeriod.QUARTER) "quarter" else "year"}."
+                else "On track: less of the budget used than of the ${if (sp.period == BudgetPeriod.QUARTER) "quarter" else "year"}.",
+                style = Small.copy(color = if (ahead > 0) C.red else C.green))
+        }
+        Text("Monthly budgets count ${if (sp.period == BudgetPeriod.QUARTER) "3" else "12"} times here" +
+            (if (sp.period == BudgetPeriod.YEAR) ", quarterly ones 4 times." else "."), style = Small)
+        Row(Modifier.fillMaxWidth().clickable(onClick = onYearStart), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (state.settings.yearStartMonth == 4) "Year runs April to March (financial year)" else "Year runs January to December", style = Small, modifier = Modifier.weight(1f))
+            Text("Change", style = Small.copy(color = C.green, fontWeight = FontWeight.SemiBold))
+        }
+    }
+}
+
+/** Budget lines: tap to see the payments, Edit to change the amount or how often it resets. */
+@Composable
+private fun BudgetLines(lines: List<PeriodBudget.Line>, view: BudgetPeriod, daysLeft: Int?, onOpen: (PeriodBudget.Line) -> Unit, onEdit: (PeriodBudget.Line) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
+        lines.forEachIndexed { i, l ->
+            val color = categoryColor(l.categoryId)
+            val left = l.leftPaise
+            val fixed = Categories.get(l.categoryId).fixed
+            val days = daysLeft ?: l.span.daysLeft(java.time.LocalDate.now())
+            Column(Modifier.fillMaxWidth().clickable { onOpen(l) }.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CategoryTag(l.categoryId)
+                    when (l.budget.period) {
+                        BudgetPeriod.QUARTER -> Pill("Quarterly", fg = C.slate, bg = C.divider)
+                        BudgetPeriod.YEAR -> Pill("Yearly", fg = C.slate, bg = C.divider)
+                        BudgetPeriod.MONTH -> if (fixed) Pill("Fixed", fg = C.muted, bg = C.divider)
+                    }
+                    Box(Modifier.weight(1f))
+                    Text("${Money.format(l.spentPaise)} of ${Money.format(l.plannedPaise)}", style = Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 10.dp))
+                }
+                Box(Modifier.padding(end = 10.dp)) { Bar(l.fraction.toFloat(), color = if (l.fraction > 1) C.red else color) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (left >= 0) "${Money.format(left)} left" + (if (!fixed && l.budget.period == BudgetPeriod.MONTH && view == BudgetPeriod.MONTH && days > 0) " · about ${Money.format(left / days)} a day" else "")
+                            else "${Money.format(-left)} over",
+                            style = Small.copy(color = if (left < 0) C.red else C.muted),
+                        )
+                        val per = when (l.budget.period) { BudgetPeriod.MONTH -> "a month"; BudgetPeriod.QUARTER -> "a quarter"; BudgetPeriod.YEAR -> "a year" }
+                        if (l.times > 1) Text("${Money.format(l.budget.plannedPaise)} $per × ${l.times}", style = Small)
+                        else if (l.budget.period != view) Text("${l.span.shortName} · ${l.span.label}", style = Small)
+                    }
+                    TextButton(onClick = { onEdit(l) }) { Text("Edit", color = C.green, fontSize = 13.sp) }
+                }
+            }
+            if (i < lines.lastIndex) HorizontalDivider(color = C.divider)
+        }
+    }
 }
 
 private fun roundUp500(v: Long): Long = ((v + 49_999) / 50_000) * 50_000
@@ -331,7 +472,8 @@ private fun roundUp500(v: Long): Long = ((v + 49_999) / 50_000) * 50_000
 /** Pick a category (or create one) and give it a monthly amount. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddEnvelopeDialog(state: LedgerState, repo: Repository, onDismiss: () -> Unit, onSave: (String, Long) -> Unit) {
+private fun AddEnvelopeDialog(state: LedgerState, repo: Repository, initialPeriod: BudgetPeriod, onDismiss: () -> Unit, onSave: (String, Long, BudgetPeriod) -> Unit) {
+    var period by remember { mutableStateOf(initialPeriod) }
     val taken = state.budgets.map { it.categoryId }.toSet()
     val choices = Categories.all.filter { (Categories.isSpend(it.id) || it.group == com.arth.core.CategoryGroup.SAVING) && it.id !in taken }
     var cat by remember { mutableStateOf(choices.firstOrNull()?.id) }
@@ -341,18 +483,19 @@ private fun AddEnvelopeDialog(state: LedgerState, repo: Repository, onDismiss: (
         onDismissRequest = onDismiss,
         title = { Text("Add to the budget") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     choices.forEach { c -> CategoryTag(c.id, selected = c.id == cat, onClick = { cat = c.id }) }
                     Box(Modifier.clip(RoundedCornerShape(50)).background(C.divider)) {
                         TextButton(onClick = { creating = true }) { Text("+ New category", color = C.green, fontSize = 13.sp) }
                     }
                 }
-                RupeeField("Monthly amount", text) { text = it }
+                PeriodChoice(period) { period = it }
+                RupeeField(periodAmountLabel(period), text) { text = it }
             }
         },
         confirmButton = {
-            TextButton(onClick = { cat?.let { onSave(it, (text.toLongOrNull() ?: 0L) * 100) } }, enabled = cat != null && (text.toLongOrNull() ?: 0) > 0) {
+            TextButton(onClick = { cat?.let { onSave(it, (text.toLongOrNull() ?: 0L) * 100, period) } }, enabled = cat != null && (text.toLongOrNull() ?: 0) > 0) {
                 Text("Add", color = C.green)
             }
         },

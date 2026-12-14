@@ -1,5 +1,12 @@
 package com.arth.android.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -106,7 +113,9 @@ fun ReviewQueueScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 }
             }
         }
-        items(queue, key = { it.id }) { t ->
+        itemsIndexed(queue, key = { _, t -> t.id }) { index, t ->
+          Column {
+            if (index == 1) Text("UP NEXT", style = Small.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp), modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
             val swipe = rememberSwipeToDismissBoxState(
                 confirmValueChange = { v ->
                     when (v) {
@@ -130,8 +139,10 @@ fun ReviewQueueScreen(repo: Repository, state: LedgerState, nav: Nav) {
                     }
                 },
             ) {
-                ReviewCard(t, state, onAccept = { accept(t) }, onChange = { choosing = t.id }, onOpen = { nav.go(Screen.Txn(t.id)) })
+                ReviewCard(t, state, focus = index == 0, changing = choosing == t.id, position = "${index + 1} of ${queue.size}",
+                    onAccept = { accept(t) }, onChange = { choosing = t.id }, onOpen = { nav.go(Screen.Txn(t.id)) })
             }
+          }
         }
     }
 
@@ -162,10 +173,48 @@ fun ReviewQueueScreen(repo: Repository, state: LedgerState, nav: Nav) {
     )
 }
 
+/**
+ * One payment to check. The first in the queue is the one being reviewed: green outline, a "Now reviewing" label, the
+ * amount large, and the message it came from. The one whose category is being changed is outlined in amber.
+ */
 @Composable
-private fun ReviewCard(t: Txn, state: LedgerState, onAccept: () -> Unit, onChange: () -> Unit, onOpen: () -> Unit) {
+private fun ReviewCard(t: Txn, state: LedgerState, focus: Boolean, changing: Boolean, position: String,
+                       onAccept: () -> Unit, onChange: () -> Unit, onOpen: () -> Unit) {
     val account = state.account(t.accountId)
-    Panel(onClick = onOpen) {
+    if (focus || changing) {
+        val edge = if (changing) C.amber else C.green
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (changing) C.amberTint else C.card)
+                .border(2.dp, edge, RoundedCornerShape(18.dp)).clickable(onClick = onOpen).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (changing) "CHANGING THIS ONE" else "NOW REVIEWING", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(edge).padding(horizontal = 10.dp, vertical = 4.dp))
+                Box(Modifier.weight(1f))
+                Text(position, style = Small)
+            }
+            Text(if (t.direction == Direction.CREDIT) Money.format(t.amountPaise, sign = true) else Money.format(-t.amountPaise),
+                style = Label.copy(fontSize = 26.sp, color = if (t.direction == Direction.CREDIT) C.green else C.ink))
+            Text((if (t.direction == Direction.CREDIT) "From " else "Paid to ") + t.payee, style = Label, maxLines = 2)
+            Text(listOfNotNull("${Time.day(t.occurredAt)}, ${Time.clock(t.occurredAt)}", account?.let { accountLabel(it) }, t.channel.name.lowercase().replaceFirstChar { it.uppercase() })
+                .joinToString(" · "), style = Small)
+            t.rawText?.let { raw ->
+                Text("“" + raw.take(140) + (if (raw.length > 140) "…" else "") + "”", style = Small.copy(fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.ground).padding(8.dp), maxLines = 3)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Arth's guess", style = Small)
+                CategoryTag(t.categoryId, selected = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton("Pick another", modifier = Modifier.weight(1f), fg = C.amberInk, onClick = onChange)
+                PrimaryButton("Yes, correct", modifier = Modifier.weight(1f), onClick = onAccept)
+            }
+        }
+        return
+    }
+    Panel(onClick = onOpen, modifier = Modifier.alpha(0.85f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(t.payee, style = Label, maxLines = 1)
@@ -193,9 +242,18 @@ fun CategoryChooserDialog(t: Txn, repo: Repository, onDismiss: () -> Unit, onPic
     var creating by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (t.direction == Direction.CREDIT) "What was this money?" else "What was ${t.payee} for?") },
+        title = { Text(if (t.direction == Direction.CREDIT) "What was this money?" else "What was this for?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The payment being changed, so there is no doubt which one this is.
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.amberTint).border(1.dp, C.amber, RoundedCornerShape(12.dp)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.payee, style = Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+                        Text("${Time.day(t.occurredAt)}, ${Time.clock(t.occurredAt)}", style = Small)
+                    }
+                    Text(if (t.direction == Direction.CREDIT) Money.format(t.amountPaise, sign = true) else Money.format(-t.amountPaise), style = Label)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     (if (t.direction == Direction.CREDIT) Categories.creditChoices else Categories.debitChoices).forEach { c ->
                         CategoryTag(c.id, selected = c.id == t.categoryId, onClick = { onPick(c.id, always) })

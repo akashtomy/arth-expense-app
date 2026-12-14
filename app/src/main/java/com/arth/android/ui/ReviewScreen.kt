@@ -75,8 +75,11 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
     ScreenColumn {
         Header(if (t.status == TxnStatus.NEEDS_REVIEW) "Review" else "Change category",
             subtitle = if (position >= 0) "${position + 1} of ${queue.size}" else null, onBack = { nav.back() })
-        Panel {
+        Panel(color = C.greenTint, borderColor = C.green) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(if (t.status == TxnStatus.NEEDS_REVIEW) "NOW REVIEWING" else "CHANGING", color = androidx.compose.ui.graphics.Color.White, fontSize = 11.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 0.6.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(C.green).padding(horizontal = 10.dp, vertical = 4.dp))
                 Text(if (t.direction == Direction.CREDIT) Money.format(t.amountPaise, sign = true) else Money.format(-t.amountPaise),
                     style = Big, color = if (t.direction == Direction.CREDIT) C.green else C.ink)
                 Text((if (t.direction == Direction.CREDIT) "From " else "Paid to ") + t.payee, style = Label, textAlign = TextAlign.Center)
@@ -100,7 +103,8 @@ fun ReviewScreen(repo: Repository, state: LedgerState, nav: Nav, txnId: String?)
                 }
             }
         }
-        Text(if (t.direction == Direction.CREDIT) "What was this money?" else "What was this for?", style = Label)
+        t.rawText?.let { raw -> Text("“" + raw.take(160) + (if (raw.length > 160) "…" else "") + "”", style = Small, maxLines = 3) }
+        Text(if (t.direction == Direction.CREDIT) "What was this ${Money.format(t.amountPaise)} from ${t.payee.take(24)}?" else "What was this ${Money.format(t.amountPaise)} to ${t.payee.take(24)} for?", style = Label)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             (if (t.direction == Direction.CREDIT) Categories.creditChoices else Categories.debitChoices).forEach { c ->
                 CategoryTag(c.id, selected = category == c.id, onClick = { category = c.id })

@@ -68,10 +68,16 @@ object LedgerOps {
         return next
     }
 
-    fun setBudget(state: LedgerState, categoryId: String, plannedPaise: Long): LedgerState {
+    /** One budget per category, for the period it resets on; keeps the current period when none is given. */
+    fun setBudget(state: LedgerState, categoryId: String, plannedPaise: Long, period: com.arth.core.BudgetPeriod? = null): LedgerState {
+        val old = state.budgets.firstOrNull { it.categoryId == categoryId }
         val others = state.budgets.filterNot { it.categoryId == categoryId }
-        return state.copy(budgets = if (plannedPaise > 0) others + Budget(categoryId, plannedPaise) else others)
+        val per = period ?: old?.period ?: com.arth.core.BudgetPeriod.MONTH
+        return state.copy(budgets = if (plannedPaise > 0) others + Budget(categoryId, plannedPaise, per) else others)
     }
+
+    fun setYearStart(state: LedgerState, month: Int): LedgerState =
+        state.copy(settings = state.settings.copy(yearStartMonth = month.coerceIn(1, 12)))
 
     /** Applies the budget changes the person ticked on the Suggest screen. Amount 0 removes the category. */
     fun applyBudgetChanges(state: LedgerState, changes: List<BudgetEngine.BudgetChange>): LedgerState =

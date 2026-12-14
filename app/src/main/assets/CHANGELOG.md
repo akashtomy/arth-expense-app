@@ -1,5 +1,24 @@
 # Arth release notes
 
+## 0.9.0 · 14 Dec 2026
+### New
+- Quarterly and yearly budgets: switch the Budget tab between Month, Quarter and Year. Monthly budgets add up (₹8,500 a month is ₹25,500 a quarter) and you see what's been spent, what's left and how far through the period you are.
+- Any budget can reset every month, quarter or year. Use a quarter or a year for lumpy costs like insurance, school fees, festivals or holidays. In the month view these show apart, each over its own quarter or year.
+- The year follows the financial year (April to March) by default. You can switch it to January to December.
+- Tap a budget line ("₹4,500 of ₹8,500") to see its payments for that month, quarter or year. Edit is a separate button on the line.
+- Investments, redesigned:
+  - Tiles for stocks, ETFs, mutual funds and bonds show how many you hold and their value. Tap a tile to filter.
+  - "Where it's held" lists each broker (Zerodha, Groww…) and each fund house, with value and share. Tap one to filter.
+  - Readable company and fund names ("Infosys", "Parag Parikh Flexi Cap Fund"), each with its own badge.
+  - Tap a holding for its details: units, price, cost, gain, broker or folio, ISIN, and the SIP payments that went into it.
+  - New drawn icons for each investment type.
+- SIP tracking: Arth matches each SIP payment from your bank to the mutual fund it bought, using the purchases listed in your statement (same amount, a few days apart). Later payments of the same SIP follow automatically. The Investments screen lists your SIPs with fund, amount, day and account, and the payment's details show "Invested in …".
+
+### Improved
+- Review: the payment being reviewed is outlined with a "Now reviewing" label, a large amount, the account and the original message. Others are listed under "Up next".
+- When you change a category, the payment is shown at the top of the list of categories, and its card is marked "Changing this one".
+- Budget dialogs scroll on small screens.
+
 ## 0.8.0 · 13 Dec 2026
 ### New
 - Sub-categories: every category can have types, e.g. Bills and recharges → Electricity, Mobile recharge, Broadband and Wi-Fi, Cooking gas, Water, DTH. About 50 types are built in across bills, food, groceries, transport, shopping, health, travel, subscriptions and more, and you can add your own.

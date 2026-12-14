@@ -1,6 +1,8 @@
 package com.arth.core.invest
 
 import com.arth.core.AssetType
+import com.arth.core.CasTxn
+import com.arth.core.CasTxnKind
 import com.arth.core.Holding
 import com.arth.core.Portfolio
 import com.arth.core.PortfolioPoint
@@ -33,7 +35,18 @@ object CasParser {
     )
     private val etfWords = Regex("(?i)\\b(etf|bees|exchange traded)\\b")
 
-    data class Parsed(val asOf: LocalDate?, val holdings: List<Holding>, val issuer: String)
+    data class Parsed(val asOf: LocalDate?, val holdings: List<Holding>, val issuer: String, val txns: List<CasTxn> = emptyList())
+
+    // Demat account owner lines: "DP Name : ZERODHA BROKING LIMITED", or "GROWW INVEST TECH PRIVATE LIMITED DP ID: …".
+    private val dpName = Regex("(?i)\\bDP\\s*Name\\s*[:\\-]?\\s*([A-Za-z0-9&.,'() ]{3,80}?)\\s*(?=\\bBO\\s*ID\\b|\\bDP\\s*ID\\b|\\bClient\\b|\\n|$)")
+    private val dpBefore = Regex("(?im)^\\s*([A-Z][A-Za-z0-9&.,'() ]{3,70}?(?:LIMITED|LTD\\.?|PVT\\.? LTD\\.?))\\s*,?\\s*(?:DP\\s*ID|DPID)\\b")
+    private val mfHouseLine = Regex("(?im)^\\s*([A-Za-z][A-Za-z &.]{1,40}?)\\s+Mutual\\s+Fund\\s*$")
+    private val folioPattern = Regex("(?i)folio\\s*(?:no\\.?|number)?\\s*:?\\s*([0-9]{4,}(?:\\s*/\\s*[0-9]+)?)")
+    private val txnLine = Regex("(?m)^\\s*(\\d{1,2}[-/ ](?:\\d{1,2}|[A-Za-z]{3,9})[-/ ]\\d{2,4})\\s+(.+)$")
+    private val sipWords = Regex("(?i)\\b(sip|systematic|instal?ment)\\b")
+    private val buyWords = Regex("(?i)\\b(purchase|investment|additional|new purchase)\\b")
+    private val sellWords = Regex("(?i)\\b(redemption|redeem|withdrawal|swp)\\b")
+    private val switchWords = Regex("(?i)\\b(switch|stp)\\b")
 
     fun parse(text: String): Parsed {
         val t = text.replace(' ', ' ').replace(Regex("[ \\t]+"), " ")
@@ -48,6 +61,21 @@ object CasParser {
 
         val hits = isin.findAll(t).toList()
         val out = LinkedHashMap<String, Holding>()
+        val brokers = (dpName.findAll(t).map { it.range.first to it.groupValues[1] } + dpBefore.findAll(t).map { it.range.first to it.groupValues[1] })
+            .sortedBy { it.first }.toList()
+        val houses = mfHouseLine.findAll(t).map { it.range.first to it.groupValues[1].trim() }.toList()
+        val folios = folioPattern.findAll(t).map { it.range.first to it.groupValues[1].replace(" ", "") }.toList()
+        fun lastBefore(list: List<Pair<Int, String>>, at: Int, within: Int = Int.MAX_VALUE) =
+            list.lastOrNull { it.first < at && at - it.first <= within }?.second
+
+        fun put(code: String, at: Int, name: String, type: AssetType, units: Double, price: Double, value: Long, cost: Long?) {
+            val demat = type == AssetType.EQUITY || type == AssetType.BOND || type == AssetType.ETF && sectionOf(t, at) == Section.DEMAT
+            val account = if (demat) Names.broker(lastBefore(brokers, at)) else null
+            val amc = if (code.startsWith("INF")) Names.fundHouse(name) ?: lastBefore(houses, at, 4000)?.let { Names.fundHouse(it) ?: it } else null
+            val folio = if (!demat) lastBefore(folios, at, 600) else null
+            val key = code + "|" + (account ?: "")
+            out[key] = Holding(code, name, type, units, price, value, cost, account, amc, folio)
+        }
         hits.forEachIndexed { i, m ->
             val code = m.groupValues[1]
             val windowEnd = if (i + 1 < hits.size) hits[i + 1].range.first else minOf(t.length, m.range.last + 1500)
@@ -62,7 +90,7 @@ object CasParser {
                 val nav = num(c.groupValues[2]) ?: return@let
                 val value = num(c.groupValues[4]) ?: return@let
                 val cost = c.groupValues[3].takeIf { it.isNotEmpty() }?.let { num(it) }
-                if (units > 0) out[code] = Holding(code, name, typeOf(code, name, section), units, nav, paise(value), cost?.let { paise(it) })
+                if (units > 0) put(code, m.range.first, name, typeOf(code, name, section), units, nav, paise(value), cost?.let { paise(it) })
                 return@forEachIndexed
             }
 
@@ -74,9 +102,41 @@ object CasParser {
             // Mutual fund rows put "amount invested" between NAV and value.
             val invested = if (section != Section.DEMAT && rest != null && rest > 0) paise(rest) else null
             if (v <= 0) return@forEachIndexed
-            out[code] = Holding(code, name, typeOf(code, name, section), u, p, paise(v), invested)
+            put(code, m.range.first, name, typeOf(code, name, section), u, p, paise(v), invested)
         }
-        return Parsed(asOf, out.values.toList(), issuer)
+        return Parsed(asOf, out.values.toList(), issuer, transactions(t, hits))
+    }
+
+    /**
+     * Mutual fund transactions: dated lines under a scheme ("05-Nov-2026 Purchase - SIP 5,000.00 24.567 203.5250 …").
+     * The scheme is the last ISIN above the line; the amount is the first figure, the units the second, checked against
+     * units × NAV when the NAV is there. Stamp duty and tax lines are skipped.
+     */
+    private fun transactions(t: String, hits: List<MatchResult>): List<CasTxn> {
+        val out = LinkedHashMap<String, CasTxn>()
+        for (m in txnLine.findAll(t)) {
+            val rest = m.groupValues[2]
+            if (Regex("(?i)stamp duty|stt|tds|\\*\\*\\*|opening|closing").containsMatchIn(rest)) continue
+            val kind = when {
+                switchWords.containsMatchIn(rest) -> CasTxnKind.SWITCH
+                sellWords.containsMatchIn(rest) -> CasTxnKind.REDEEM
+                sipWords.containsMatchIn(rest) -> CasTxnKind.SIP
+                buyWords.containsMatchIn(rest) -> CasTxnKind.PURCHASE
+                else -> continue
+            }
+            val code = hits.lastOrNull { it.range.first < m.range.first }?.groupValues?.get(1) ?: continue
+            if (!code.startsWith("INF")) continue
+            val nums = number.findAll(rest).map { it.value }.filter { it.contains('.') }.mapNotNull { num(it) }.map { abs(it) }.toList()
+            if (nums.size < 2) continue
+            val amount = nums[0]; val units = nums[1]
+            val checked = nums.drop(2).any { nav -> abs(units * nav - amount) <= maxOf(1.0, amount * 0.01) }
+            if (nums.size >= 3 && !checked) continue
+            val date = parseDate(m.groupValues[1]) ?: continue
+            val ms = date.atStartOfDay(ZoneId.of("Asia/Kolkata")).toInstant().toEpochMilli()
+            val tx = CasTxn(code, ms, kind, paise(amount), units)
+            out["$code|$ms|${tx.amountPaise}"] = tx
+        }
+        return out.values.toList()
     }
 
     private data class Triple4(val units: Double, val price: Double, val value: Double, val between: Double?)
@@ -166,10 +226,13 @@ object CasParser {
     fun apply(state: LedgerState, p: Parsed, source: String, readAt: Long, fallbackAsOf: Long): LedgerState {
         if (p.holdings.isEmpty()) return state
         val asOf = p.asOf?.atStartOfDay(ZoneId.of("Asia/Kolkata"))?.toInstant()?.toEpochMilli() ?: fallbackAsOf
-        val portfolio = Portfolio(asOf, source, readAt, p.holdings)
+        // Transactions add up across statements (each lists only its own period); about two years are kept.
+        val txns = ((state.portfolio?.txns ?: emptyList()) + p.txns).distinctBy { Triple(it.isin, it.date, it.amountPaise) }
+            .filter { it.date >= asOf - 730L * 24 * 3600 * 1000 }.sortedBy { it.date }
+        val portfolio = Portfolio(asOf, source, readAt, p.holdings, txns)
         val point = PortfolioPoint(asOf, portfolio.totalPaise, portfolio.investedPaise)
         val history = (state.portfolioHistory.filterNot { it.asOf == asOf } + point).sortedBy { it.asOf }.takeLast(36)
         val newer = state.portfolio == null || asOf >= state.portfolio.asOf
-        return state.copy(portfolio = if (newer) portfolio else state.portfolio, portfolioHistory = history)
+        return state.copy(portfolio = if (newer) portfolio else state.portfolio!!.copy(txns = txns), portfolioHistory = history)
     }
 }

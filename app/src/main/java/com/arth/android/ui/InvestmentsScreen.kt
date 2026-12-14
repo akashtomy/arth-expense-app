@@ -3,6 +3,8 @@ package com.arth.android.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,26 +47,6 @@ import com.arth.core.Money
 import com.arth.core.engine.Time
 import kotlinx.coroutines.launch
 
-private fun assetName(t: AssetType) = when (t) {
-    AssetType.MUTUAL_FUND -> "Mutual funds"
-    AssetType.EQUITY -> "Stocks"
-    AssetType.ETF -> "ETFs"
-    AssetType.BOND -> "Bonds and SGBs"
-    AssetType.OTHER -> "Other"
-}
-
-private fun assetIcon(t: AssetType) = when (t) {
-    AssetType.MUTUAL_FUND -> "📊"; AssetType.EQUITY -> "📈"; AssetType.ETF -> "🧺"; AssetType.BOND -> "🏛️"; AssetType.OTHER -> "📦"
-}
-
-private fun assetColor(t: AssetType) = when (t) {
-    AssetType.MUTUAL_FUND -> CategoryPalette.blue
-    AssetType.EQUITY -> CategoryPalette.green
-    AssetType.ETF -> CategoryPalette.orange
-    AssetType.BOND -> CategoryPalette.violet
-    AssetType.OTHER -> Color(0xFF9AA39E)
-}
-
 /** Investments from the monthly consolidated account statement (CAS): every broker and fund house in one place. */
 @Composable
 fun InvestmentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
@@ -74,6 +56,10 @@ fun InvestmentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(!secrets.hasAny) }
+    var typeFilter by remember { mutableStateOf<AssetType?>(null) }
+    var providerFilter by remember { mutableStateOf<String?>(null) }
+    var openHolding by remember { mutableStateOf<com.arth.core.Holding?>(null) }
+    var openSip by remember { mutableStateOf<com.arth.core.invest.SipLinker.Sip?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -95,34 +81,92 @@ fun InvestmentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
         if (p != null) {
             val invested = p.investedPaise
             val withCost = p.valueWithCostPaise
+            val byType = p.holdings.groupBy { it.type }
+            // Hero: value, date, gain, and how many of each.
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(C.green).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("PORTFOLIO VALUE", color = Color(0xFFCDE7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(Money.format(p.totalPaise), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold)
-                Text("As on ${Time.day(p.asOf)} · ${p.source}", color = Color(0xFFE3F1EA), fontSize = 12.sp)
+                Text("PORTFOLIO VALUE", color = Color(0xFFCDE7DA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+                Text(Money.format(p.totalPaise), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
                 if (invested != null && invested > 0) {
                     val gain = withCost - invested
                     val pct = gain * 1000 / invested / 10.0
-                    Text((if (gain >= 0) "▲ " else "▼ ") + "${Money.format(kotlin.math.abs(gain))} (${"%.1f".format(kotlin.math.abs(pct))}%) on ${Money.format(invested)} invested in funds",
+                    Text((if (gain >= 0) "▲ " else "▼ ") + "${Money.format(kotlin.math.abs(gain))} (${"%.1f".format(kotlin.math.abs(pct))}%) on ${Money.format(invested)} put into funds",
                         color = if (gain >= 0) Color(0xFFCDF3DF) else Color(0xFFFFD2CC), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(listOf(AssetType.EQUITY, AssetType.ETF, AssetType.MUTUAL_FUND, AssetType.BOND).mapNotNull { t ->
+                    byType[t]?.map { it.isin }?.distinct()?.size?.let { n -> "$n ${assetName(t, plural = n != 1).lowercase()}" }
+                }.joinToString(" · ") + "  ·  as on ${Time.day(p.asOf)}", color = Color(0xFFE3F1EA), fontSize = 12.sp)
+            }
+
+            // Tiles by type: tap to show only that kind below.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(AssetType.EQUITY, AssetType.ETF, AssetType.MUTUAL_FUND, AssetType.BOND).filter { byType.containsKey(it) || it != AssetType.BOND }.forEach { t ->
+                    val list = byType[t].orEmpty()
+                    val v = list.sumOf { it.valuePaise }
+                    val on = typeFilter == t
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) assetColor(t).copy(alpha = 0.12f) else C.card)
+                            .border(1.5.dp, if (on) assetColor(t) else C.border, RoundedCornerShape(16.dp))
+                            .clickable { typeFilter = if (on) null else t }.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AssetGlyph(t, 30)
+                        Text("${list.map { it.isin }.distinct().size}", style = Label.copy(fontSize = 20.sp))
+                        Text(assetName(t).substringBefore(" and"), style = Small, maxLines = 1)
+                        Text(if (v > 0) Money.compact(v) else "—", style = Small.copy(fontWeight = FontWeight.SemiBold, color = C.ink), maxLines = 1)
+                    }
                 }
             }
 
-            // Split by asset type.
-            val byType = p.holdings.groupBy { it.type }.mapValues { (_, l) -> l.sumOf { it.valuePaise } }.entries.sortedByDescending { it.value }
-            Panel {
-                Text("What you hold", style = Label)
-                Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    byType.forEach { (t, v) -> if (v > 0) Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(assetColor(t))) }
+            // Where it is held: demat accounts by broker, funds by fund house.
+            val providers = p.holdings.groupBy { it.account ?: it.amc ?: "Other" }
+                .map { (k, l) -> Triple(k, l, l.sumOf { it.valuePaise }) }.sortedByDescending { it.third }
+            if (providers.size > 1 || providers.any { it.first != "Other" }) {
+                SectionTitle("Where it's held", trailing = "Tap to filter")
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
+                    providers.forEachIndexed { i, (name, list, v) ->
+                        val on = providerFilter == name
+                        val demat = list.any { it.account != null }
+                        Row(Modifier.fillMaxWidth().background(if (on) C.greenTint else Color.Transparent).clickable { providerFilter = if (on) null else name }
+                            .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Monogram(name, 38)
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = Body.copy(fontWeight = FontWeight.SemiBold))
+                                val kinds = list.groupBy { it.type }.map { (t, l) -> "${l.size} ${assetName(t, plural = l.size != 1).lowercase().substringBefore(" and")}" }
+                                Text((if (demat) "Demat · " else "Fund house · ") + kinds.joinToString(", "), style = Small, maxLines = 1)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(Money.format(v), style = Body.copy(fontWeight = FontWeight.SemiBold))
+                                Text("${v * 100 / p.totalPaise.coerceAtLeast(1)}%", style = Small)
+                            }
+                        }
+                        if (i < providers.lastIndex) HorizontalDivider(color = C.divider, modifier = Modifier.padding(start = 64.dp))
+                    }
                 }
-                byType.forEach { (t, v) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(assetColor(t)))
-                        Text("${assetIcon(t)} ${assetName(t)}", style = Body, modifier = Modifier.weight(1f))
-                        Text("${(v * 100 / p.totalPaise.coerceAtLeast(1))}%", style = Small)
-                        Text(Money.format(v), style = Body.copy(fontWeight = FontWeight.SemiBold))
+            }
+
+            // SIPs: which payment goes into which fund.
+            val sips = com.arth.core.invest.SipLinker.sips(state, System.currentTimeMillis())
+            if (sips.isNotEmpty()) {
+                SectionTitle("SIPs", trailing = "${Money.format(sips.sumOf { it.monthlyPaise })} a month")
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
+                    sips.forEachIndexed { i, sp ->
+                        Row(Modifier.fillMaxWidth().clickable { openSip = sp }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            SipGlyph(38, if (sp.isin == null && sp.amc == null) C.muted else CategoryPalette.blue)
+                            Column(Modifier.weight(1f)) {
+                                Text(sp.fundName, style = Body.copy(fontWeight = FontWeight.SemiBold, color = if (sp.isin == null && sp.amc == null) C.muted else C.ink), maxLines = 2)
+                                Text("Around the ${ordinal(sp.dayOfMonth)} · via ${sp.payee.take(22)}" +
+                                    (state.account(sp.accountId ?: "")?.let { " · ${accountLabel(it)}" } ?: ""), style = Small, maxLines = 1)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(Money.format(sp.monthlyPaise), style = Body.copy(fontWeight = FontWeight.SemiBold))
+                                Text("${sp.payments.size} paid", style = Small)
+                            }
+                        }
+                        if (i < sips.lastIndex) HorizontalDivider(color = C.divider, modifier = Modifier.padding(start = 64.dp))
                     }
                 }
             }
@@ -143,36 +187,42 @@ fun InvestmentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
                 }
             }
 
-            // Holdings.
-            AssetType.values().forEach { t ->
-                val list = p.holdings.filter { it.type == t }.sortedByDescending { it.valuePaise }
-                if (list.isEmpty()) return@forEach
-                SectionTitle("${assetIcon(t)} ${assetName(t)}", trailing = "${list.size}")
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
-                    list.forEachIndexed { i, h ->
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(h.name, style = Body.copy(fontWeight = FontWeight.Medium), maxLines = 2)
-                                Text("${"%,.3f".format(h.units)} units × ₹${"%,.2f".format(h.price)}", style = Small)
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(Money.format(h.valuePaise), style = Body.copy(fontWeight = FontWeight.SemiBold))
-                                h.investedPaise?.takeIf { it > 0 }?.let { c ->
-                                    val g = h.valuePaise - c
-                                    Text((if (g >= 0) "+" else "−") + "${"%.1f".format(kotlin.math.abs(g * 100.0 / c))}%",
-                                        style = Small.copy(color = if (g >= 0) C.green else C.red, fontWeight = FontWeight.SemiBold))
-                                }
-                            }
+            // Holdings, filtered by the tiles and providers above.
+            val shown = p.holdings.filter { (typeFilter == null || it.type == typeFilter) && (providerFilter == null || (it.account ?: it.amc ?: "Other") == providerFilter) }
+                .sortedByDescending { it.valuePaise }
+            SectionTitle(listOfNotNull(typeFilter?.let { assetName(it) }, providerFilter).joinToString(" · ").ifEmpty { "All holdings" }, trailing = "${shown.size}")
+            if (typeFilter != null || providerFilter != null) TextButton(onClick = { typeFilter = null; providerFilter = null }) { Text("Show all holdings", color = C.green) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(C.card)) {
+                shown.forEachIndexed { i, h ->
+                    Row(Modifier.fillMaxWidth().clickable { openHolding = h }.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Monogram(holdingName(h), 38)
+                        Column(Modifier.weight(1f)) {
+                            Text(holdingName(h), style = Body.copy(fontWeight = FontWeight.Medium), maxLines = 2)
+                            Text(listOfNotNull(h.account ?: h.amc, unitsText(h)).joinToString(" · "), style = Small, maxLines = 1)
                         }
-                        if (i < list.lastIndex) HorizontalDivider(color = C.divider)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(Money.format(h.valuePaise), style = Body.copy(fontWeight = FontWeight.SemiBold))
+                            val c = h.investedPaise?.takeIf { it > 0 }
+                            if (c != null) {
+                                val g = h.valuePaise - c
+                                Text((if (g >= 0) "+" else "−") + "${"%.1f".format(kotlin.math.abs(g * 100.0 / c))}%",
+                                    style = Small.copy(color = if (g >= 0) C.green else C.red, fontWeight = FontWeight.SemiBold))
+                            } else Text(assetName(h.type, plural = false), style = Small.copy(color = assetColor(h.type), fontWeight = FontWeight.SemiBold))
+                        }
                     }
+                    if (i < shown.lastIndex) HorizontalDivider(color = C.divider, modifier = Modifier.padding(start = 64.dp))
                 }
             }
         } else {
             Panel(color = C.greenTint, borderColor = C.greenTint) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(AssetType.EQUITY, AssetType.ETF, AssetType.MUTUAL_FUND, AssetType.BOND).forEach { AssetGlyph(it, 30) }
+                }
                 Text("All your investments, free", style = Label)
                 Text("Every month CDSL or NSDL email you a Consolidated Account Statement (CAS): your stocks, ETFs and mutual funds " +
-                    "across Zerodha, Groww, Coin, banks and fund houses, linked to your PAN. Arth opens it on this phone and shows what you own.",
+                    "across Zerodha, Groww, Coin, banks and fund houses, linked to your PAN. Arth opens it on this phone and shows what you own, " +
+                    "where it is held, and which fund each SIP payment goes to.",
                     style = Body.copy(fontSize = 13.sp))
             }
         }
@@ -216,4 +266,6 @@ fun InvestmentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
         Text("No statement yet? Ask CDSL (cdslindia.com → CAS) or CAMS (camsonline.com → Mailback) to email one. " +
             "Values are as on the statement date; new statements arrive monthly and Arth reads them in the daily scan.", style = Small)
     }
+    openHolding?.let { h -> HoldingDialog(h, state, state.portfolio?.asOf ?: 0, onDismiss = { openHolding = null }) { id -> openHolding = null; nav.go(Screen.Txn(id)) } }
+    openSip?.let { sp -> SipDialog(sp, state, onDismiss = { openSip = null }) { id -> openSip = null; nav.go(Screen.Txn(id)) } }
 }

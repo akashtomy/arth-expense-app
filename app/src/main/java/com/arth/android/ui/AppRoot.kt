@@ -69,6 +69,8 @@ data class PaymentFilter(
     val accountId: String? = null,
     /** Within the single chosen category; "" = none set. */
     val subcategory: String? = null,
+    /** A quarter or a year, when opened from a quarterly or yearly budget. */
+    val span: com.arth.core.engine.Span? = null,
 )
 
 /** Everything a screen needs: current data, the repository, and navigation. */
@@ -76,6 +78,8 @@ class Nav(private val stack: MutableList<Screen>) {
     /** Month picked on Home or Payments; both screens follow it. */
     var month by mutableStateOf(java.time.YearMonth.now())
     var paymentFilter by mutableStateOf(PaymentFilter())
+    /** Month, quarter or year on the Budget tab, kept while moving between tabs. */
+    var budgetView by mutableStateOf(com.arth.core.BudgetPeriod.MONTH)
     /** One-line message to show on the next screen (e.g. "3 budgets updated"). */
     var flash by mutableStateOf<String?>(null)
 
@@ -84,6 +88,13 @@ class Nav(private val stack: MutableList<Screen>) {
         this.month = month
         paymentFilter = filter
         replaceAll(Screen.Payments)
+    }
+
+    /** Payments opened from another screen (a budget line): Back returns there. */
+    fun paymentsFrom(month: java.time.YearMonth, filter: PaymentFilter) {
+        this.month = month
+        paymentFilter = filter
+        go(Screen.Payments)
     }
 
     val current: Screen get() = stack.last()

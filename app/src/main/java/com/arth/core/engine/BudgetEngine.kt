@@ -65,7 +65,7 @@ object BudgetEngine {
 
     fun envelopes(state: LedgerState, month: YearMonth): List<Envelope> {
         val s = summary(state, month)
-        return state.budgets.map { Envelope(it.categoryId, it.plannedPaise, s.byCategory[it.categoryId] ?: 0) }
+        return state.budgets.filter { it.period == com.arth.core.BudgetPeriod.MONTH }.map { Envelope(it.categoryId, it.plannedPaise, s.byCategory[it.categoryId] ?: 0) }
             .sortedWith(compareBy({ Categories.get(it.categoryId).fixed }, { -it.plannedPaise }))
     }
 
@@ -75,7 +75,7 @@ object BudgetEngine {
         val today = Time.date(now)
         val daysLeft = month.lengthOfMonth() - today.dayOfMonth + 1
         val s = summary(state, month)
-        val flexBudgets = state.budgets.filter { Categories.isFlexible(it.categoryId) }
+        val flexBudgets = state.budgets.filter { Categories.isFlexible(it.categoryId) && it.period == com.arth.core.BudgetPeriod.MONTH }
         val planned = flexBudgets.sumOf { it.plannedPaise }
         val spent = flexBudgets.sumOf { s.byCategory[it.categoryId] ?: 0 }
         val remaining = (planned - spent).coerceAtLeast(0)
@@ -159,7 +159,9 @@ object BudgetEngine {
         val used = (1..3).map { current.minusMonths(it.toLong()) }.filter { monthTxns(state, it).isNotEmpty() }.sorted()
         val avg = averages(state, now)
         val proposed = suggestPlan(state, now).associate { it.categoryId to it.plannedPaise }
-        val existing = state.budgets.associate { it.categoryId to it.plannedPaise }
+        // Quarterly and yearly budgets are the person's own plan for lumpy costs; suggestions leave them alone.
+        val longer = state.budgets.filter { it.period != com.arth.core.BudgetPeriod.MONTH }.map { it.categoryId }.toSet()
+        val existing = state.budgets.filter { it.period == com.arth.core.BudgetPeriod.MONTH }.associate { it.categoryId to it.plannedPaise }
         val monthNames = used.joinToString(", ") { it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) }
         val explanation = when {
             avg.isNotEmpty() -> "Based on what you actually spent in $monthNames: each category's monthly average, rounded up to the next ₹500. " +
@@ -170,6 +172,7 @@ object BudgetEngine {
         }
         val changes = ArrayList<BudgetChange>()
         for ((cat, sug) in proposed) {
+            if (cat in longer) continue
             val now0 = existing[cat]
             val basis = avg[cat]?.let { "Average ${Money.format(it)} a month" } ?: "Share of your income"
             val kind = when {

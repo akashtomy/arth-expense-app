@@ -1,5 +1,6 @@
 package com.arth.android.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,6 +126,23 @@ fun TxnDetailScreen(repo: Repository, state: LedgerState, nav: Nav, id: String) 
                 onPick = { id -> pendingSub = id },
                 onAdd = { addSub = true },
             )
+            // A SIP or fund purchase: which fund the money went to.
+            com.arth.core.invest.SipLinker.links(state)[t.id]?.let { l ->
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(C.greenTint)
+                    .clickable { nav.go(Screen.Investments) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SipGlyph(32)
+                    Column(Modifier.weight(1f)) {
+                        Text("Invested in ${l.fundName}", style = Body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(when (l.how) {
+                            com.arth.core.invest.SipLinker.How.STATEMENT -> "Matched to the purchase in your statement"
+                            com.arth.core.invest.SipLinker.How.SAME_SIP -> "Same SIP as an earlier matched payment"
+                            com.arth.core.invest.SipLinker.How.FUND_HOUSE -> "From the fund house named in the message"
+                        }, style = Small)
+                    }
+                    Text("›", style = Body.copy(color = C.muted, fontSize = 18.sp))
+                }
+            }
             if (!credit && Categories.isSpend(t.categoryId)) {
                 val spent = BudgetEngine.summary(state, month).byCategory[t.categoryId] ?: 0L
                 val budget = state.budgets.firstOrNull { it.categoryId == t.categoryId }?.plannedPaise

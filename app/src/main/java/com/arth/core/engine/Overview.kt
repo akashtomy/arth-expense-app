@@ -63,7 +63,7 @@ data class Overview(
             val total = s.spendPaise.coerceAtLeast(1)
             val sorted = s.byCategory.entries.sortedByDescending { it.value }
             val top = sorted.take(3).map { (cat, v) ->
-                Overview.TopCategory(cat, v, prevSummary?.byCategory?.get(cat) ?: 0, state.budgets.firstOrNull { it.categoryId == cat }?.plannedPaise,
+                Overview.TopCategory(cat, v, prevSummary?.byCategory?.get(cat) ?: 0, state.budgets.firstOrNull { it.categoryId == cat && it.period == com.arth.core.BudgetPeriod.MONTH }?.plannedPaise,
                     Math.round(v * 100.0 / total).toInt())
             }
             val shares = sorted.take(5).map { (cat, v) -> Overview.Share(cat, v, Math.round(v * 100.0 / total).toInt()) }.toMutableList()

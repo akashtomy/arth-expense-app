@@ -68,12 +68,30 @@ fun MonthSwitcher(nav: Nav, sub: String? = null, trailing: @Composable () -> Uni
     }
 }
 
+/** A quarter or a year: arrows move one period; the close button goes back to the month. */
+@Composable
+fun SpanSwitcher(span: com.arth.core.engine.Span, sub: String, onShift: (Int) -> Unit, onClose: (() -> Unit)? = null) {
+    val now = System.currentTimeMillis()
+    val canNext = span.toMs <= now
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onShift(-1) }) { Icon(Icons.Filled.KeyboardArrowLeft, "Previous", tint = C.ink) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(span.shortName, style = Title.copy(fontSize = 20.sp))
+            Text(sub, style = Small)
+        }
+        IconButton(onClick = { if (canNext) onShift(1) }, enabled = canNext) {
+            Icon(Icons.Filled.KeyboardArrowRight, "Next", tint = if (canNext) C.ink else C.border)
+        }
+        if (onClose != null) TextButton(onClick = onClose) { Text("Month", color = C.green) }
+    }
+}
+
 /** Every payment of the selected month, filtered by kind and category, grouped by day. */
 @Composable
 fun PaymentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
     val f = nav.paymentFilter
     val month = nav.month
-    val result = TxnQuery.run(state, TxnQuery.Filter(month, f.kind, f.categories, accountId = f.accountId, text = f.text, subcategory = f.subcategory))
+    val result = TxnQuery.run(state, TxnQuery.Filter(month, f.kind, f.categories, accountId = f.accountId, text = f.text, subcategory = f.subcategory, span = f.span))
     val toReview = BudgetEngine.monthTxns(state, month).count { it.status == TxnStatus.NEEDS_REVIEW }
 
     LazyColumn(
@@ -81,7 +99,13 @@ fun PaymentsScreen(repo: Repository, state: LedgerState, nav: Nav) {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { MonthSwitcher(nav, sub = "${result.count} payment${if (result.count == 1) "" else "s"}") }
+        item {
+            val sp = f.span
+            if (sp == null) MonthSwitcher(nav, sub = "${result.count} payment${if (result.count == 1) "" else "s"}")
+            else SpanSwitcher(sp, sub = "${sp.label} · ${result.count} payment${if (result.count == 1) "" else "s"}",
+                onShift = { nav.paymentFilter = f.copy(span = com.arth.core.engine.Periods.shift(sp, it)) },
+                onClose = { nav.paymentFilter = f.copy(span = null) })
+        }
 
         // Totals for what is shown.
         item {

@@ -7,6 +7,9 @@ import com.arth.core.Alert
 import com.arth.core.AlertKind
 import com.arth.core.AlertStatus
 import com.arth.core.Budget
+import com.arth.core.BudgetPeriod
+import com.arth.core.CasTxn
+import com.arth.core.CasTxnKind
 import com.arth.core.CategoryRule
 import com.arth.core.Categories
 import com.arth.core.CategoryGroup
@@ -50,7 +53,7 @@ object LedgerCodec {
                     "conf" to it.confidence, "note" to it.note, "tax" to it.taxTag.name, "raw" to it.rawText,
                     "rawExp" to it.rawExpiresAt, "fx" to it.foreign, "keys" to it.msgKeys, "link" to it.linkedTxnId, "sub" to it.subcategoryId)
             },
-            "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise) },
+            "budgets" to s.budgets.map { mapOf("cat" to it.categoryId, "amt" to it.plannedPaise, "per" to it.period.name) },
             "goals" to s.goals.map { mapOf("id" to it.id, "name" to it.name, "target" to it.targetPaise, "saved" to it.savedPaise, "monthly" to it.monthlyPaise, "keys" to it.linkedKeys, "start" to it.startedAt, "purpose" to it.purpose) },
             "rules" to s.rules.map { mapOf("key" to it.counterpartyKey, "cat" to it.categoryId, "sub" to it.subcategoryId) },
             "alerts" to s.alerts.map {
@@ -62,7 +65,7 @@ object LedgerCodec {
                     "plan" to it.planStyle.name, "rawDays" to it.rawRetentionDays.toLong(), "notif" to it.notificationsEnabled, "sms" to it.smsEnabled, "noShots" to it.blockScreenshots,
                     "daily" to it.dailySummary, "hour" to it.summaryHour.toLong(), "lastScan" to it.lastScanAt, "lastSummary" to it.lastSummaryAt,
                     "salaryRule" to it.salaryRule.name, "noGoal" to it.dismissedGoalKeys,
-                    "casIds" to it.casReadIds, "seenVer" to it.seenVersion, "name" to it.userName, "notifSeen" to it.notifSeenAt,
+                    "casIds" to it.casReadIds, "seenVer" to it.seenVersion, "name" to it.userName, "notifSeen" to it.notifSeenAt, "ys" to it.yearStartMonth,
                     "email" to it.emailAccounts.map { a ->
                         mapOf("addr" to a.email, "added" to a.addedAt, "sync" to a.lastSyncAt, "reconnect" to a.needsReconnect,
                             "err" to a.lastError, "read" to a.emailsRead)
@@ -78,8 +81,8 @@ object LedgerCodec {
             "portfolio" to s.portfolio?.let { pf ->
                 mapOf("asOf" to pf.asOf, "src" to pf.source, "read" to pf.readAt, "h" to pf.holdings.map {
                     mapOf("isin" to it.isin, "name" to it.name, "type" to it.type.name, "units" to it.units.toString(), "price" to it.price.toString(),
-                        "value" to it.valuePaise, "cost" to it.investedPaise)
-                })
+                        "value" to it.valuePaise, "cost" to it.investedPaise, "acct" to it.account, "amc" to it.amc, "folio" to it.folio)
+                }, "tx" to pf.txns.map { mapOf("isin" to it.isin, "at" to it.date, "k" to it.kind.name, "amt" to it.amountPaise, "u" to it.units.toString()) })
             },
             "pfHist" to s.portfolioHistory.map { mapOf("at" to it.asOf, "v" to it.valuePaise, "c" to it.investedPaise) },
             "customCats" to s.customCategories.map {
@@ -117,7 +120,7 @@ object LedgerCodec {
                     subcategoryId = it["sub"] as String?,
                 )
             },
-            budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt")) },
+            budgets = list("budgets").map { Budget(it.s("cat"), it.l("amt"), enumOr(it["per"], BudgetPeriod.MONTH)) },
             goals = list("goals").map {
                 val keys = ((it["keys"] as? List<Any?>) ?: listOfNotNull(it["key"])).mapNotNull { k -> k as? String }
                 Goal(it.s("id"), it.s("name"), it.l("target"), it.l("saved"), it.l("monthly"), keys, it.l("start"), (it["purpose"] as? String) ?: "other")
@@ -143,6 +146,7 @@ object LedgerCodec {
                 seenVersion = (settings["seenVer"] as? String) ?: "",
                 userName = settings.s("name"),
                 notifSeenAt = settings.l("notifSeen"),
+                yearStartMonth = (settings["ys"] as? Number)?.toInt()?.takeIf { it in 1..12 } ?: 4,
                 emailAccounts = ((settings["email"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                     EmailAccount(it.s("addr"), it.l("added"), it.l("sync"), it.b("reconnect"), it["err"] as String?, it.l("read"))
                 },
@@ -159,7 +163,9 @@ object LedgerCodec {
             portfolio = (root["portfolio"] as? Map<String, Any?>)?.let { pf ->
                 Portfolio(pf.l("asOf"), pf.s("src"), pf.l("read"), ((pf["h"] as? List<Map<String, Any?>>) ?: emptyList()).map {
                     Holding(it.s("isin"), it.s("name"), enumOr(it["type"], AssetType.OTHER), it.s("units").toDoubleOrNull() ?: 0.0,
-                        it.s("price").toDoubleOrNull() ?: 0.0, it.l("value"), it.ln("cost"))
+                        it.s("price").toDoubleOrNull() ?: 0.0, it.l("value"), it.ln("cost"), it["acct"] as String?, it["amc"] as String?, it["folio"] as String?)
+                }, ((pf["tx"] as? List<Map<String, Any?>>) ?: emptyList()).map {
+                    CasTxn(it.s("isin"), it.l("at"), enumOr(it["k"], CasTxnKind.PURCHASE), it.l("amt"), it.s("u").toDoubleOrNull() ?: 0.0)
                 })
             },
             portfolioHistory = list("pfHist").map { PortfolioPoint(it.l("at"), it.l("v"), it.ln("c")) },

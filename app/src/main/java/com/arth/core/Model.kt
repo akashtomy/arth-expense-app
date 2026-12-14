@@ -90,7 +90,10 @@ data class Txn(
     val counterpartyKey: String get() = (vpa ?: payee).lowercase().trim()
 }
 
-data class Budget(val categoryId: String, val plannedPaise: Long)
+/** How often a budget resets: most are monthly; insurance or school fees fit a quarter or a year. */
+enum class BudgetPeriod { MONTH, QUARTER, YEAR }
+
+data class Budget(val categoryId: String, val plannedPaise: Long, val period: BudgetPeriod = BudgetPeriod.MONTH)
 
 data class Goal(
     val id: String,
@@ -120,10 +123,20 @@ data class Holding(
     val valuePaise: Long,
     /** Cost (mutual funds: "cumulative amount invested"), when the statement gives it. */
     val investedPaise: Long? = null,
+    /** Where it is held: the broker of the demat account (Zerodha, Groww…) as the statement names it. */
+    val account: String? = null,
+    /** Fund house for mutual funds and ETFs (Parag Parikh, HDFC…). */
+    val amc: String? = null,
+    val folio: String? = null,
 )
 
+enum class CasTxnKind { SIP, PURCHASE, REDEEM, SWITCH }
+
+/** A mutual fund transaction listed in the statement: what money bought which fund, and when. */
+data class CasTxn(val isin: String, val date: Long, val kind: CasTxnKind, val amountPaise: Long, val units: Double)
+
 /** Holdings from the latest consolidated account statement (CDSL, NSDL, CAMS or KFintech). */
-data class Portfolio(val asOf: Long, val source: String, val readAt: Long, val holdings: List<Holding>) {
+data class Portfolio(val asOf: Long, val source: String, val readAt: Long, val holdings: List<Holding>, val txns: List<CasTxn> = emptyList()) {
     val totalPaise: Long get() = holdings.sumOf { it.valuePaise }
     /** Cost of the holdings that report one; null when none do. */
     val investedPaise: Long? get() = holdings.mapNotNull { it.investedPaise }.takeIf { it.isNotEmpty() }?.sum()
@@ -217,6 +230,8 @@ data class Settings(
     val userName: String = "",
     /** When the person last opened the notifications, so the bell shows only what is new. */
     val notifSeenAt: Long = 0,
+    /** First month of the budget year: 4 = April (Indian financial year), 1 = January. */
+    val yearStartMonth: Int = 4,
 )
 
 data class TaxProfile(

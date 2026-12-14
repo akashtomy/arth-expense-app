@@ -21,6 +21,8 @@ object TxnQuery {
         val text: String = "",
         /** Sub-category within the single chosen category; "" = payments with none. null = all. */
         val subcategory: String? = null,
+        /** A quarter or a year instead of [month]. */
+        val span: Span? = null,
     )
 
     data class DayGroup(val date: LocalDate, val txns: List<Txn>, val spentPaise: Long, val receivedPaise: Long)
@@ -54,7 +56,8 @@ object TxnQuery {
 
     fun run(state: LedgerState, f: Filter): Result {
         val needle = f.text.trim().lowercase()
-        val base = BudgetEngine.monthTxns(state, f.month).filter { t ->
+        val inTime = f.span?.let { sp -> state.txns.filter { sp.contains(it.occurredAt) } } ?: BudgetEngine.monthTxns(state, f.month)
+        val base = inTime.filter { t ->
             (f.kind == Kind.ALL || kindOf(t) == f.kind) &&
                 (f.accountId == null || t.accountId == f.accountId) &&
                 (needle.isEmpty() || t.payee.lowercase().contains(needle) || (t.vpa?.contains(needle) == true) ||
